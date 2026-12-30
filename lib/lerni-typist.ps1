@@ -5,10 +5,12 @@
 
 .DESCRIPTION
     - Downloads Hex (dev by default; has Remote Dictation support)
-    - Downloads TinyASR server + English model pack
+    - Downloads TinyASR server, asks which language you dictate in, downloads that model pack
     - Writes Hex settings to use TinyASR via Custom API (merges, backs up)
     - Creates Start Menu shortcuts, and auto-starts the TinyASR server at login
-    - If an older Lerni Typist Hex exists, asks: keep it or download the new one (shows size)
+    - Checks existing install at every step: verified files are reused; older Hex, TinyASR
+      server, VAD or model pack prompts keep vs download new (with size); old launcher,
+      settings and shortcuts are reported and updated; the final step re-verifies everything
     - Asks whether to disable Hex auto-updates (or pass -DisableUpdates to skip the prompt;
       an elevated shell is needed for the HKLM policy key)
 
@@ -46,7 +48,7 @@ trap {
 try { $Host.UI.RawUI.WindowTitle = "Lerni Typist Setup" } catch { }
 
 $script:StepNo = 0
-$script:StepTotal = 9
+$script:StepTotal = 10
 $script:WarnCount = 0
 
 # ──────────────────────────────────────────────
@@ -155,39 +157,62 @@ function Show-DownloadProgress {
 }
 function Clear-DownloadProgress { Write-Host ("`r" + (" " * 78) + "`r") -NoNewline }
 
+function Get-ExistingFileState {
+    param(
+        [string]$Path,
+        [string]$ExpectedSha256 = "",
+        [string]$ExpectedGitSha1 = "",
+        [long]$ExpectedSize = 0
+    )
+    if (-not (Test-Path $Path)) {
+        return [pscustomobject]@{ State = 'Missing'; Detail = '' }
+    }
+    $len = [long](Get-Item $Path).Length
+    if ($ExpectedSize -gt 0 -and $len -ne $ExpectedSize) {
+        return [pscustomobject]@{ State = 'Different'; Detail = "size $('{0:N1}' -f ($len / 1MB)) MB vs expected $('{0:N1}' -f ($ExpectedSize / 1MB)) MB" }
+    }
+    if ($ExpectedSha256) {
+        if ((Get-FileHash $Path -Algorithm SHA256).Hash.ToLower() -ne $ExpectedSha256.ToLower()) {
+            return [pscustomobject]@{ State = 'Different'; Detail = 'SHA-256 mismatch' }
+        }
+        return [pscustomobject]@{ State = 'Current'; Detail = '' }
+    }
+    if ($ExpectedGitSha1) {
+        if ((Get-GitBlobSha $Path) -ne $ExpectedGitSha1.ToLower()) {
+            return [pscustomobject]@{ State = 'Different'; Detail = 'content hash mismatch' }
+        }
+        return [pscustomobject]@{ State = 'Current'; Detail = '' }
+    }
+    if ($len -gt 0) {
+        return [pscustomobject]@{ State = 'Unverified'; Detail = 'no checksum metadata' }
+    }
+    return [pscustomobject]@{ State = 'Unusable'; Detail = 'empty file' }
+}
+
 function Download-File {
     param(
         [string]$Url,
         [string]$OutPath,
         [string]$ExpectedSha256 = "",
         [string]$ExpectedGitSha1 = "",
-        [long]$ExpectedSize = 0
+        [long]$ExpectedSize = 0,
+        [switch]$SkipExistingCheck
     )
 
     # Already there? Verify it against the expected checksum and keep it if it matches.
-    if (Test-Path $OutPath) {
-        $ok = $true
-        $why = ""
-        if ($ExpectedSize -gt 0 -and (Get-Item $OutPath).Length -ne $ExpectedSize) {
-            $ok = $false; $why = "size mismatch"
-        } elseif ($ExpectedSha256) {
-            if ((Get-FileHash $OutPath -Algorithm SHA256).Hash.ToLower() -ne $ExpectedSha256.ToLower()) {
-                $ok = $false; $why = "SHA-256 mismatch"
-            }
-        } elseif ($ExpectedGitSha1) {
-            if ((Get-GitBlobSha $OutPath) -ne $ExpectedGitSha1.ToLower()) {
-                $ok = $false; $why = "content hash mismatch"
-            }
-        }
-        if ($ok) {
-            if ($ExpectedSize -gt 0 -or $ExpectedSha256 -or $ExpectedGitSha1) {
-                Write-Ok "Exists, verified: $OutPath"
-            } else {
-                Write-Warn "Exists, NOT verified (no checksum metadata): $OutPath"
-            }
+    if (-not $SkipExistingCheck) {
+        $existing = Get-ExistingFileState -Path $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize
+        if ($existing.State -eq 'Current') {
+            Write-Ok "Exists, verified: $OutPath"
             return
         }
-        Write-Warn "Existing file failed check ($why); downloading again: $OutPath"
+        if ($existing.State -eq 'Unverified') {
+            Write-Warn "Exists, NOT verified (no checksum metadata): $OutPath"
+            return
+        }
+        if ($existing.State -ne 'Missing') {
+            Write-Warn "Existing file failed check ($($existing.Detail)); downloading again: $OutPath"
+        }
     }
 
     Write-Host "  .. Downloading: $Url" -ForegroundColor DarkGray
@@ -256,6 +281,54 @@ function Download-File {
     }
 }
 
+function Resolve-ExistingOrDownload {
+    # Reuses a current/verified existing file; on a different or broken older copy asks keep vs download.
+    # Returns $true when an existing file is kept, $false when a new download was performed.
+    param(
+        [string]$Label,
+        [string]$OutPath,
+        [string]$Url,
+        [string]$ExpectedSha256 = "",
+        [string]$ExpectedGitSha1 = "",
+        [long]$ExpectedSize = 0,
+        [string]$CurrentVersion = ""
+    )
+    $state = Get-ExistingFileState -Path $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize
+    if ($state.State -eq 'Missing') {
+        Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize
+        return $false
+    }
+    if ($state.State -eq 'Current') {
+        $verText = if ($CurrentVersion) { " ($CurrentVersion)" } else { "" }
+        Write-Ok "$Label already current$verText, verified: $OutPath"
+        return $true
+    }
+    if ($state.State -eq 'Unverified') {
+        Write-Warn "$Label exists, NOT verified (no checksum metadata): $OutPath"
+        return $true
+    }
+    $haveBytes = [long](Get-Item $OutPath).Length
+    if ($haveBytes -le 0) {
+        Write-Warn "Existing $Label is empty; downloading again: $OutPath"
+        Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize -SkipExistingCheck
+        return $false
+    }
+    $sizeText = if ($ExpectedSize -gt 0) { "download $('{0:N1}' -f ($ExpectedSize / 1MB)) MB" } else { "size unknown" }
+    $currentText = if ($CurrentVersion) { "current $CurrentVersion; " } else { "" }
+    Write-Host "  Existing $Label found: $OutPath ($('{0:N1}' -f ($haveBytes / 1MB)) MB on disk; $currentText$sizeText)." -ForegroundColor Cyan
+    $answer = "d"
+    try {
+        $answer = Read-Host "  [K]eep existing $Label / [D]ownload new ($sizeText) [D]"
+    } catch { }
+    if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
+        Write-Warn "Keeping existing $Label at $OutPath; new copy not downloaded."
+        return $true
+    }
+    Write-Ok "Will download $Label ($sizeText)"
+    Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize -SkipExistingCheck
+    return $false
+}
+
 function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path | Out-Null } }
 
 # ──────────────────────────────────────────────
@@ -275,6 +348,10 @@ foreach ($d in @($InstallDir, "$InstallDir\hex", "$InstallDir\tinyasr\models")) 
     Assert-True (Test-Path $d) "Folder missing: $d"
 }
 Write-Ok "Folders ready under $InstallDir"
+$oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
+if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
+    Write-Warn "Old Lerni Typist folder found at $oldInstall (not used any more; safe to delete)."
+}
 
 # ──────────────────────────────────────────────
 # 2. Fetch Hex manifest (for current URLs + hashes)
@@ -366,10 +443,6 @@ if ($foundHex) {
         }
     }
 }
-$oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
-if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
-    Write-Warn "Old Lerni Typist folder found at $oldInstall (not used any more; safe to delete)."
-}
 $uninstallRoots = @(
     "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
     "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
@@ -418,13 +491,14 @@ if ($useExistingHex) {
 }
 
 # ──────────────────────────────────────────────
-# 4. Download TinyASR server + models (skips files already on disk that verify)
+# 4. Download TinyASR server + VAD (same files for every language)
 # ──────────────────────────────────────────────
-Start-Step "Download TinyASR server + models"
+Start-Step "Download TinyASR server"
 $ghHeaders = @{ 'User-Agent' = 'lerni-typist-setup' }
 
 # Server: latest release asset + its sha256/size from the GitHub API.
 # shortcut: tracks /latest (auto-upgrades on re-run); pin a release when reproducibility matters
+$release = $null
 $serverAsset = $null
 try {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/tikhomirov/tinyasr-server/releases/latest" -Headers $ghHeaders -TimeoutSec 30
@@ -435,8 +509,9 @@ try {
 $serverUrl = if ($serverAsset) { $serverAsset.browser_download_url } else { "https://github.com/tikhomirov/tinyasr-server/releases/latest/download/tinyasr-server-windows-x86_64.exe" }
 $serverSha = if ($serverAsset -and $serverAsset.digest -like 'sha256:*') { $serverAsset.digest.Substring(7) } else { "" }
 $serverSize = if ($serverAsset) { [long]$serverAsset.size } else { 0 }
+$serverTag = if ($release -and $release.tag_name) { $release.tag_name } else { "" }
 $tinyasrServerPath = "$InstallDir\tinyasr\tinyasr-server.exe"
-Download-File -Url $serverUrl -OutPath $tinyasrServerPath -ExpectedSha256 $serverSha -ExpectedSize $serverSize
+$serverKept = Resolve-ExistingOrDownload -Label "TinyASR server" -OutPath $tinyasrServerPath -Url $serverUrl -ExpectedSha256 $serverSha -ExpectedSize $serverSize -CurrentVersion $serverTag
 
 # Models from dkaraush/tinyasr: contents API gives size + git blob SHA-1.
 $modelInfo = @{}
@@ -447,35 +522,174 @@ try {
     Write-Warn "Could not read TinyASR model metadata: $($_.Exception.Message)"
 }
 $modelBase = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models"
-foreach ($name in @("en-ru-uk.tzf.gz", "silero_vad.onnx.gz")) {
-    $info = $modelInfo[$name]
-    $sha = if ($info) { $info.sha } else { "" }
-    $size = if ($info) { [long]$info.size } else { 0 }
-    Download-File -Url "$modelBase/$name" -OutPath "$InstallDir\tinyasr\models\$name" -ExpectedGitSha1 $sha -ExpectedSize $size
-}
-foreach ($f in @($tinyasrServerPath, "$InstallDir\tinyasr\models\en-ru-uk.tzf.gz", "$InstallDir\tinyasr\models\silero_vad.onnx.gz")) {
+$vadPath = "$InstallDir\tinyasr\models\silero_vad.onnx.gz"
+$info = $modelInfo["silero_vad.onnx.gz"]
+$vadSha = if ($info) { $info.sha } else { "" }
+$vadSize = if ($info) { [long]$info.size } else { 0 }
+$vadKept = Resolve-ExistingOrDownload -Label "Silero VAD" -OutPath $vadPath -Url "$modelBase/silero_vad.onnx.gz" -ExpectedGitSha1 $vadSha -ExpectedSize $vadSize
+foreach ($f in @($tinyasrServerPath, $vadPath)) {
     Assert-True ((Test-Path $f) -and (Get-Item $f).Length -gt 0) "Missing or empty: $f"
 }
-Write-Ok "Server + 2 model files present"
+Write-Ok "Server + Silero VAD ready (same for all languages)"
 
 # ──────────────────────────────────────────────
-# 5. Write TinyASR server launcher (.bat)
+# 5. Choose dictation language, download that model pack
+# ──────────────────────────────────────────────
+Start-Step "Choose dictation language + download model"
+# One TinyASR model pack covers one or more languages; language code is also sent by Hex
+# as the request `language` and set as TINYASR_LANG in the launcher.
+$languagePacks = @{
+    'af'  = @('Afrikaans',   'nl-sv-no-da-is-af.tzf.gz')
+    'am'  = @('Amharic',     'am.tzf.gz')
+    'ar'  = @('Arabic',      'ar.tzf.gz')
+    'as'  = @('Assamese',    'gu-bn-pa-si-or-as.tzf.gz')
+    'az'  = @('Azerbaijani', 'tr-az.tzf.gz')
+    'ba'  = @('Bashkir',     'tt-ba.tzf.gz')
+    'be'  = @('Belarusian',  'be.tzf.gz')
+    'bg'  = @('Bulgarian',   'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'bn'  = @('Bengali',     'bn.tzf.gz')
+    'bs'  = @('Bosnian',     'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'cs'  = @('Czech',       'pl-cs-sk.tzf.gz')
+    'da'  = @('Danish',      'nl-sv-no-da-is-af.tzf.gz')
+    'de'  = @('German',      'fr-de.tzf.gz')
+    'el'  = @('Greek',       'el.tzf.gz')
+    'en'  = @('English',     'en-ru-uk.tzf.gz')
+    'es'  = @('Spanish',     'en-es-it-pt.tzf.gz')
+    'et'  = @('Estonian',    'hu-fi-et.tzf.gz')
+    'fa'  = @('Persian',     'fa.tzf.gz')
+    'fi'  = @('Finnish',     'hu-fi-et.tzf.gz')
+    'fr'  = @('French',      'fr-de.tzf.gz')
+    'gu'  = @('Gujarati',    'gu-bn-pa-si-or-as.tzf.gz')
+    'he'  = @('Hebrew',      'he.tzf.gz')
+    'hi'  = @('Hindi',       'hi-mr-ur.tzf.gz')
+    'hr'  = @('Croatian',    'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'hu'  = @('Hungarian',   'hu-fi-et.tzf.gz')
+    'hy'  = @('Armenian',    'ka-hy.tzf.gz')
+    'id'  = @('Indonesian',  'id-ms.tzf.gz')
+    'is'  = @('Icelandic',   'nl-sv-no-da-is-af.tzf.gz')
+    'it'  = @('Italian',     'en-es-it-pt.tzf.gz')
+    'ja'  = @('Japanese',    'ja.tzf.gz')
+    'ka'  = @('Georgian',    'ka-hy.tzf.gz')
+    'kk'  = @('Kazakh',      'kk-ky.tzf.gz')
+    'km'  = @('Khmer',       'en-km.tzf.gz')
+    'kn'  = @('Kannada',     'ta-te-kn-ml.tzf.gz')
+    'ko'  = @('Korean',      'ko.tzf.gz')
+    'ku'  = @('Kurdish',     'ku.tzf.gz')
+    'ky'  = @('Kyrgyz',      'kk-ky.tzf.gz')
+    'lo'  = @('Lao',         'th-lo.tzf.gz')
+    'lt'  = @('Lithuanian',  'lt-lv.tzf.gz')
+    'lv'  = @('Latvian',     'lt-lv.tzf.gz')
+    'mk'  = @('Macedonian',  'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'ml'  = @('Malayalam',   'ta-te-kn-ml.tzf.gz')
+    'mn'  = @('Mongolian',   'mn.tzf.gz')
+    'mr'  = @('Marathi',     'hi-mr-ur.tzf.gz')
+    'ms'  = @('Malay',       'id-ms.tzf.gz')
+    'my'  = @('Burmese',     'my.tzf.gz')
+    'nl'  = @('Dutch',       'nl-sv-no-da-is-af.tzf.gz')
+    'no'  = @('Norwegian',   'nl-sv-no-da-is-af.tzf.gz')
+    'or'  = @('Odia',        'gu-bn-pa-si-or-as.tzf.gz')
+    'pa'  = @('Punjabi',     'gu-bn-pa-si-or-as.tzf.gz')
+    'pl'  = @('Polish',      'pl-cs-sk.tzf.gz')
+    'pt'  = @('Portuguese',  'en-es-it-pt.tzf.gz')
+    'ro'  = @('Romanian',    'ro-sq.tzf.gz')
+    'ru'  = @('Russian',     'en-ru-uk.tzf.gz')
+    'si'  = @('Sinhala',     'gu-bn-pa-si-or-as.tzf.gz')
+    'sk'  = @('Slovak',      'pl-cs-sk.tzf.gz')
+    'sl'  = @('Slovenian',   'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'sq'  = @('Albanian',    'ro-sq.tzf.gz')
+    'sr'  = @('Serbian',     'bg-sr-hr-bs-sl-mk.tzf.gz')
+    'sv'  = @('Swedish',     'nl-sv-no-da-is-af.tzf.gz')
+    'ta'  = @('Tamil',       'ta-te-kn-ml.tzf.gz')
+    'te'  = @('Telugu',      'ta-te-kn-ml.tzf.gz')
+    'tg'  = @('Tajik',       'tg.tzf.gz')
+    'th'  = @('Thai',        'th-lo.tzf.gz')
+    'tk'  = @('Turkmen',     'tk.tzf.gz')
+    'tr'  = @('Turkish',     'tr-az.tzf.gz')
+    'tt'  = @('Tatar',       'tt-ba.tzf.gz')
+    'uk'  = @('Ukrainian',   'en-ru-uk.tzf.gz')
+    'ur'  = @('Urdu',        'hi-mr-ur.tzf.gz')
+    'uz'  = @('Uzbek',       'uz.tzf.gz')
+    'vi'  = @('Vietnamese',  'vi.tzf.gz')
+    'yue' = @('Cantonese',   'yue.tzf.gz')
+    'zh'  = @('Chinese',     'zh.tzf.gz')
+}
+Write-Host "  Available languages (type the code, then Enter):" -ForegroundColor Gray
+$langCodes = @($languagePacks.Keys | Sort-Object)
+for ($i = 0; $i -lt $langCodes.Count; $i += 4) {
+    $row = @()
+    for ($j = 0; $j -lt 4 -and ($i + $j) -lt $langCodes.Count; $j++) {
+        $c = $langCodes[$i + $j]
+        $row += ("{0,-3} {1,-14}" -f $c, $languagePacks[$c][0])
+    }
+    Write-Host ("    " + ($row -join ' ')) -ForegroundColor Gray
+}
+$langCode = "en"
+for ($try = 0; $try -lt 3; $try++) {
+    $answer = ""
+    try { $answer = Read-Host "  Language code [en]" } catch { break }
+    $c = "$answer".Trim().ToLowerInvariant()
+    if (-not $c) { $c = "en" }
+    if ($languagePacks.ContainsKey($c)) { $langCode = $c; break }
+    Write-Host "  Unknown language '$answer'. Enter one of the codes listed above." -ForegroundColor Yellow
+}
+$langName = $languagePacks[$langCode][0]
+$langPack = $languagePacks[$langCode][1]
+Write-Ok "Language: $langName ($langCode) -> model pack $langPack"
+$modelPackPath = "$InstallDir\tinyasr\models\$langPack"
+$info = $modelInfo[$langPack]
+$modelSha = if ($info) { $info.sha } else { "" }
+$modelSize = if ($info) { [long]$info.size } else { 0 }
+$modelKept = Resolve-ExistingOrDownload -Label "$langName model pack ($langPack)" -OutPath $modelPackPath -Url "$modelBase/$langPack" -ExpectedGitSha1 $modelSha -ExpectedSize $modelSize
+Assert-True ((Test-Path $modelPackPath) -and (Get-Item $modelPackPath).Length -gt 0) "Missing or empty model pack: $langPack"
+$otherPacks = @(Get-ChildItem "$InstallDir\tinyasr\models" -Filter '*.tzf.gz' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $langPack })
+if ($otherPacks.Count -gt 0) {
+    Write-Warn "Other model pack(s) installed but unused for $langName (safe to delete): $(($otherPacks | ForEach-Object { $_.Name }) -join ', ')"
+}
+Write-Ok "$langName model ready ($langPack)"
+
+# ──────────────────────────────────────────────
+# 6. Write TinyASR server launcher (.bat)
 # ──────────────────────────────────────────────
 Start-Step "Write TinyASR launcher script"
 $serverBat = @"
 @echo off
 set TINYASR_MODEL_DIR=%~dp0models
+set TINYASR_ASR_FILE=$langPack
+set TINYASR_LANG=$langCode
 set PORT=8092
 "%~dp0tinyasr-server.exe"
 "@
 $batPath = "$InstallDir\tinyasr\start-server.bat"
-Set-Content -Path $batPath -Value $serverBat -Encoding ascii
+$newBatText = ($serverBat -replace "`r`n", "`n").Trim()
+$launcherUpdated = $true
+if (Test-Path $batPath) {
+    $oldBat = Get-Content $batPath -Raw
+    $oldBatText = ("$oldBat" -replace "`r`n", "`n").Trim()
+    if ($oldBatText -eq $newBatText) {
+        $launcherUpdated = $false
+        Write-Ok "Existing start-server.bat already current (pack $langPack, language $langCode)"
+    } else {
+        $oldLang = [regex]::Match($oldBatText, '(?m)^set TINYASR_LANG=([^\r\n]+)').Groups[1].Value
+        $oldPack = [regex]::Match($oldBatText, '(?m)^set TINYASR_ASR_FILE=([^\r\n]+)').Groups[1].Value
+        $oldPort = [regex]::Match($oldBatText, '(?m)^set PORT=([^\r\n]+)').Groups[1].Value
+        Write-Warn "Older/different TinyASR launcher found (pack=[$oldPack], language=[$oldLang], port=[$oldPort]); updating to pack=$langPack, language=$langCode (backup: start-server.bat.bak)"
+        Copy-Item $batPath "$batPath.bak" -Force
+    }
+}
+if ($launcherUpdated) {
+    Set-Content -Path $batPath -Value $serverBat -Encoding ascii
+}
 $batText = Get-Content $batPath -Raw
-Assert-True ($batText -match 'PORT=8092' -and $batText -match 'TINYASR_MODEL_DIR=%~dp0models') "start-server.bat content wrong"
-Write-Ok "start-server.bat ready"
+Assert-True (
+    $batText -match 'PORT=8092' -and
+    $batText -match 'TINYASR_MODEL_DIR=%~dp0models' -and
+    $batText -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
+    $batText -match "TINYASR_LANG=$langCode"
+) "start-server.bat content wrong"
+if ($launcherUpdated) { Write-Ok "start-server.bat ready (pack $langPack, language $langCode)" }
 
 # ──────────────────────────────────────────────
-# 6. Write Hex settings (Remote Dictation → TinyASR)
+# 7. Write Hex settings (Remote Dictation → TinyASR)
 # ──────────────────────────────────────────────
 Start-Step "Configure Hex: route dictation to TinyASR"
 $hexSettingsDir = "$env:APPDATA\hex"
@@ -490,15 +704,30 @@ $settings = [ordered]@{
     "remote_transcription.custom.protocol"    = "openai-transcriptions"
     "remote_transcription.custom.base_url"    = "http://127.0.0.1:8092/v1"
     "remote_transcription.custom.model_id"    = "tinyasr"
-    "transcription.language"                  = "en"
+    "transcription.language"                  = $langCode
 }
 
 $merged = [ordered]@{}
+$changedSettings = @()
 if (Test-Path $settingsFile) {
     Copy-Item $settingsFile "$settingsFile.bak" -Force
     try {
         $existing = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
         foreach ($p in $existing.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        foreach ($k in $settings.Keys) {
+            $hasOld = $merged.Contains($k)
+            $oldValue = if ($hasOld) { $merged[$k] } else { $null }
+            $oldDisplay = if ($hasOld) { "'$oldValue'" } else { '<missing>' }
+            if (-not $hasOld -or "$oldValue" -ne "$($settings[$k])") {
+                $changedSettings += "${k}: $oldDisplay -> '$($settings[$k])'"
+            }
+        }
+        if ($changedSettings.Count -eq 0) {
+            Write-Ok "Existing settings.json already has all Lerni Typist keys (other settings preserved; backup: settings.json.bak)"
+        } else {
+            Write-Host "  Existing settings.json differs; updating $($changedSettings.Count) Lerni Typist key(s) (backup: settings.json.bak):" -ForegroundColor Cyan
+            foreach ($change in $changedSettings) { Write-Host "    $change" -ForegroundColor Gray }
+        }
     } catch {
         Write-Warn "Existing settings.json could not be parsed; starting fresh (backup at settings.json.bak)."
     }
@@ -516,111 +745,178 @@ $check = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($k in $settings.Keys) {
     Assert-True ("$($check.$k)" -eq "$($settings[$k])") "settings key '$k' did not stick (got '$($check.$k)', want '$($settings[$k])')"
 }
-Write-Ok "settings.json valid, no BOM; $($settings.Count) keys set (labs.remote_dictation, custom API, language en)"
+Write-Ok "settings.json valid, no BOM; $($settings.Count) keys set (labs.remote_dictation, custom API, language $langCode)"
 
 # ──────────────────────────────────────────────
-# 7. Create Start Menu + Startup shortcuts
+# 8. Create Start Menu + Startup shortcuts
 # ──────────────────────────────────────────────
 Start-Step "Create Start Menu + Startup shortcuts"
 $shell = New-Object -ComObject WScript.Shell
 $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $startup = "$startMenu\Startup"
 Ensure-Dir "$startMenu\Lerni Typist"
-
-# Hex shortcut (Arguments 'app' mirrors the official installer)
-$sc = $shell.CreateShortcut("$startMenu\Lerni Typist\Hex Dictation.lnk")
-$sc.TargetPath = $hexExePath
-$sc.Arguments = 'app'
-$sc.WorkingDirectory = (Split-Path $hexExePath -Parent)
-$sc.Description = "Hex voice dictation with TinyASR backend"
-$sc.Save()
-
-# TinyASR server shortcut (manual start)
-$sc = $shell.CreateShortcut("$startMenu\Lerni Typist\TinyASR Server.lnk")
-$sc.TargetPath = "$InstallDir\tinyasr\start-server.bat"
-$sc.WorkingDirectory = "$InstallDir\tinyasr"
-$sc.Description = "Start TinyASR transcription server (keep running for dictation)"
-$sc.Save()
-
-# TinyASR server auto-start at login (minimized)
 Ensure-Dir $startup
-$sc = $shell.CreateShortcut("$startup\TinyASR Server.lnk")
-$sc.TargetPath = "$InstallDir\tinyasr\start-server.bat"
-$sc.WorkingDirectory = "$InstallDir\tinyasr"
-$sc.WindowStyle = 7
-$sc.Description = "TinyASR transcription server (Hex backend)"
-$sc.Save()
 
-$shortcutPaths = @(
-    "$startMenu\Lerni Typist\Hex Dictation.lnk",
-    "$startMenu\Lerni Typist\TinyASR Server.lnk",
-    "$startup\TinyASR Server.lnk"
+$shortcutDefs = @(
+    [pscustomobject]@{
+        Path = "$startMenu\Lerni Typist\Hex Dictation.lnk"
+        Target = $hexExePath
+        Arguments = 'app'  # mirrors the official installer
+        WorkingDirectory = (Split-Path $hexExePath -Parent)
+        Description = "Hex voice dictation with TinyASR backend"
+        WindowStyle = 1
+    },
+    [pscustomobject]@{
+        Path = "$startMenu\Lerni Typist\TinyASR Server.lnk"
+        Target = "$InstallDir\tinyasr\start-server.bat"
+        Arguments = ''
+        WorkingDirectory = "$InstallDir\tinyasr"
+        Description = "Start TinyASR transcription server (keep running for dictation)"
+        WindowStyle = 1
+    },
+    [pscustomobject]@{
+        Path = "$startup\TinyASR Server.lnk"
+        Target = "$InstallDir\tinyasr\start-server.bat"
+        Arguments = ''
+        WorkingDirectory = "$InstallDir\tinyasr"
+        Description = "TinyASR transcription server (Hex backend)"
+        WindowStyle = 7  # minimized
+    }
 )
-foreach ($l in $shortcutPaths) {
-    Assert-True (Test-Path $l) "Shortcut missing: $l"
-    $target = $shell.CreateShortcut($l).TargetPath
-    Assert-True ([bool]$target -and (Test-Path $target)) "Shortcut target missing for $l -> '$target'"
+foreach ($def in $shortcutDefs) {
+    if (Test-Path $def.Path) {
+        $oldSc = $shell.CreateShortcut($def.Path)
+        if ($oldSc.TargetPath -ne $def.Target -or "$($oldSc.Arguments)" -ne $def.Arguments -or $oldSc.WorkingDirectory -ne $def.WorkingDirectory -or $oldSc.WindowStyle -ne $def.WindowStyle) {
+            Write-Warn "Older/different shortcut found: $($def.Path) -> '$($oldSc.TargetPath) $($oldSc.Arguments)' (expected '$($def.Target) $($def.Arguments)'); updating"
+        } else {
+            Write-Ok "Shortcut already current: $(Split-Path $def.Path -Leaf)"
+        }
+    }
+    $sc = $shell.CreateShortcut($def.Path)
+    $sc.TargetPath = $def.Target
+    $sc.Arguments = $def.Arguments
+    $sc.WorkingDirectory = $def.WorkingDirectory
+    $sc.Description = $def.Description
+    $sc.WindowStyle = $def.WindowStyle
+    $sc.Save()
 }
-Write-Ok "Shortcuts created: 2 in Start Menu, 1 in Startup (auto-start server at login)"
+foreach ($def in $shortcutDefs) {
+    Assert-True (Test-Path $def.Path) "Shortcut missing: $($def.Path)"
+    $saved = $shell.CreateShortcut($def.Path)
+    Assert-True ($saved.TargetPath -eq $def.Target -and "$($saved.Arguments)" -eq $def.Arguments) "Shortcut target wrong for $($def.Path): '$($saved.TargetPath) $($saved.Arguments)'"
+    Assert-True ([bool]$saved.TargetPath -and (Test-Path $saved.TargetPath)) "Shortcut target missing for $($def.Path) -> '$($saved.TargetPath)'"
+    Assert-True ($saved.WindowStyle -eq $def.WindowStyle) "Shortcut window style wrong for $($def.Path)"
+}
+Write-Ok "Shortcuts verified: 2 in Start Menu, 1 in Startup (auto-start server at login)"
 
 # ──────────────────────────────────────────────
-# 8. Optional: disable Hex auto-updates (prompts unless -DisableUpdates)
+# 9. Optional: disable Hex auto-updates (prompts unless -DisableUpdates)
 # ──────────────────────────────────────────────
 Start-Step "Hex auto-updates"
-$doDisable = $DisableUpdates.IsPresent
-if (-not $doDisable) {
-    try {
-        $answer = Read-Host "  Disable Hex auto-updates? [y/N]"
-        $doDisable = $answer.Trim() -match '^(y|yes)$'
-    } catch {
-        # Non-interactive host (e.g. automation): keep default of not touching the registry.
-        $doDisable = $false
+$existingUpdatePolicy = $null
+foreach ($regKey in @("HKLM\SOFTWARE\Policies\Anomaly\Hex", "HKCU\SOFTWARE\Policies\Anomaly\Hex")) {
+    $existingQ = reg query $regKey /v DisableUpdates 2>$null
+    if ($LASTEXITCODE -eq 0 -and ($existingQ -match 'DisableUpdates\s+REG_DWORD\s+0x1')) {
+        $existingUpdatePolicy = $regKey
+        break
     }
 }
-if (-not $doDisable) {
-    Write-Ok "Auto-updates left enabled (re-run with -DisableUpdates to turn them off)"
+if ($existingUpdatePolicy) {
+    Write-Ok "Hex auto-updates already disabled ($existingUpdatePolicy\DisableUpdates = 1)"
 } else {
-    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-    $key = if ($isAdmin) { "HKLM\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU\SOFTWARE\Policies\Anomaly\Hex" }
-    if (-not $isAdmin) {
-        Write-Warn "Not elevated: HKCU\SOFTWARE\Policies is usually protected; run as Administrator to write HKLM."
+    $doDisable = $DisableUpdates.IsPresent
+    if (-not $doDisable) {
+        try {
+            $answer = Read-Host "  Disable Hex auto-updates? [y/N]"
+            $doDisable = $answer.Trim() -match '^(y|yes)$'
+        } catch {
+            # Non-interactive host (e.g. automation): keep default of not touching the registry.
+            $doDisable = $false
+        }
     }
-    reg add $key /v DisableUpdates /t REG_DWORD /d 1 /f 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        $q = reg query $key /v DisableUpdates 2>$null
-        Assert-True ($LASTEXITCODE -eq 0 -and ($q -match 'DisableUpdates\s+REG_DWORD\s+0x1')) "DisableUpdates value not found in $key after write"
-        Write-Ok "DisableUpdates = 1 ($key)"
+    if (-not $doDisable) {
+        Write-Ok "Auto-updates left enabled (re-run with -DisableUpdates to turn them off)"
     } else {
-        Write-Warn "Could not write $key (access denied). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+        $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+        $key = if ($isAdmin) { "HKLM\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU\SOFTWARE\Policies\Anomaly\Hex" }
+        if (-not $isAdmin) {
+            Write-Warn "Not elevated: HKCU\SOFTWARE\Policies is usually protected; run as Administrator to write HKLM."
+        }
+        reg add $key /v DisableUpdates /t REG_DWORD /d 1 /f 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $q = reg query $key /v DisableUpdates 2>$null
+            Assert-True ($LASTEXITCODE -eq 0 -and ($q -match 'DisableUpdates\s+REG_DWORD\s+0x1')) "DisableUpdates value not found in $key after write"
+            Write-Ok "DisableUpdates = 1 ($key)"
+        } else {
+            Write-Warn "Could not write $key (access denied). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+        }
     }
 }
 
 # ──────────────────────────────────────────────
-# 9. Final verification
+# 10. Final verification
 # ──────────────────────────────────────────────
 Start-Step "Final verification"
 $expectedFiles = @(
     $hexExePath,
     $hexCliPath,
-    "$InstallDir\tinyasr\tinyasr-server.exe",
-    "$InstallDir\tinyasr\models\en-ru-uk.tzf.gz",
-    "$InstallDir\tinyasr\models\silero_vad.onnx.gz",
-    "$InstallDir\tinyasr\start-server.bat",
+    $tinyasrServerPath,
+    $modelPackPath,
+    $vadPath,
+    $batPath,
     $settingsFile
 )
 foreach ($f in $expectedFiles) {
     Assert-True ((Test-Path $f) -and (Get-Item $f).Length -gt 0) "Missing or empty: $f"
 }
-Write-Ok "All $($expectedFiles.Count) required files present"
+# Re-check checksums for files downloaded by this run; kept current/older copies were checked in their step.
+if (-not $useExistingHex) {
+    Assert-True ((Get-ExistingFileState -Path $hexExePath -ExpectedSha256 $hexExeSha).State -eq 'Current') "Hex exe failed final checksum check"
+    Assert-True ((Get-ExistingFileState -Path $hexCliPath -ExpectedSha256 $hexCliSha).State -eq 'Current') "Hex cli failed final checksum check"
+}
+if (-not $serverKept -and $serverSha) {
+    Assert-True ((Get-ExistingFileState -Path $tinyasrServerPath -ExpectedSha256 $serverSha).State -eq 'Current') "TinyASR server failed final checksum check"
+}
+if (-not $vadKept -and $vadSha) {
+    Assert-True ((Get-ExistingFileState -Path $vadPath -ExpectedGitSha1 $vadSha).State -eq 'Current') "Silero VAD failed final checksum check"
+}
+if (-not $modelKept -and $modelSha) {
+    Assert-True ((Get-ExistingFileState -Path $modelPackPath -ExpectedGitSha1 $modelSha).State -eq 'Current') "Model pack failed final checksum check"
+}
+Write-Ok "All $($expectedFiles.Count) required files present; checksums verified"
+
+$finalHexRaw = & $hexCliPath --version 2>$null
+Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start at final check (exit $LASTEXITCODE)"
+$finalHexVer = ($finalHexRaw -split '\s+' | Select-Object -Last 1)
+$wantHexVer = if ($useExistingHex) { $foundHex.Version } else { $ver }
+Assert-True ($finalHexVer -eq $wantHexVer) "Hex reports '$finalHexVer', expected '$wantHexVer'"
+Write-Ok "Hex $finalHexVer runs"
 $finalSettings = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True (
     $finalSettings.'labs.remote_dictation' -eq $true -and
     $finalSettings.'remote_transcription.backend' -eq 'custom' -and
     $finalSettings.'remote_transcription.use_for.dictation' -eq $true -and
-    $finalSettings.'remote_transcription.custom.base_url' -eq 'http://127.0.0.1:8092/v1'
+    $finalSettings.'remote_transcription.custom.base_url' -eq 'http://127.0.0.1:8092/v1' -and
+    $finalSettings.'remote_transcription.custom.model_id' -eq 'tinyasr' -and
+    $finalSettings.'remote_transcription.custom.protocol' -eq 'openai-transcriptions' -and
+    $finalSettings.'transcription.language' -eq $langCode
 ) "Hex settings do not route dictation to TinyASR"
-Write-Ok "Hex routes dictation to http://127.0.0.1:8092/v1 (model tinyasr)"
+Write-Ok "Hex routes dictation to http://127.0.0.1:8092/v1 (model tinyasr, language $langCode)"
+$finalBat = Get-Content $batPath -Raw
+Assert-True (
+    $finalBat -match 'PORT=8092' -and
+    $finalBat -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
+    $finalBat -match "TINYASR_LANG=$langCode"
+) "start-server.bat does not match selected language/pack"
+Write-Ok "TinyASR launcher targets $langPack / $langCode on port 8092"
+foreach ($def in $shortcutDefs) {
+    Assert-True (Test-Path $def.Path) "Shortcut missing at final check: $($def.Path)"
+    $saved = $shell.CreateShortcut($def.Path)
+    Assert-True ($saved.TargetPath -eq $def.Target -and "$($saved.Arguments)" -eq $def.Arguments) "Shortcut target wrong at final check: $($def.Path)"
+    Assert-True (Test-Path $saved.TargetPath) "Shortcut target missing at final check: $($def.Path)"
+}
+Write-Ok "All 3 shortcuts verified (Start Menu + Startup)"
 if ($script:WarnCount -gt 0) {
     Write-Host "  $($script:WarnCount) warning(s) above - review before relying on this install." -ForegroundColor Yellow
 }
