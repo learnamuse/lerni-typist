@@ -221,10 +221,17 @@ foreach ($t in @("windows-x64", "windows-x64-cli")) {
     Assert-True ($entry -and $entry.url -and $entry.sha256 -match '^[0-9a-f]{64}$') "manifest target '$t' missing or invalid"
 }
 
-$hexExeUrl = [Uri]::new($manifestUrl, $targets["windows-x64"].url).AbsoluteUri
-$hexExeSha = $targets["windows-x64"].sha256
-$hexCliUrl = [Uri]::new($manifestUrl, $targets["windows-x64-cli"].url).AbsoluteUri
-$hexCliSha = $targets["windows-x64-cli"].sha256
+# PSCustomObject: use dotted names, not $targets["windows-x64"] (returns $null), and a
+# typed [Uri] base — [Uri]::new(<string>, <string>) binds to the obsolete (string, bool) ctor.
+$winExe = $targets.'windows-x64'
+$winCli = $targets.'windows-x64-cli'
+$manifestBase = [Uri]$manifestUrl
+$hexExeUrl = [Uri]::new($manifestBase, $winExe.url).AbsoluteUri
+$hexExeSha = $winExe.sha256
+$hexCliUrl = [Uri]::new($manifestBase, $winCli.url).AbsoluteUri
+$hexCliSha = $winCli.sha256
+Assert-True ($hexExeUrl -match '^https://' -and $hexExeUrl -ne $manifestUrl) "Hex exe URL did not resolve: $hexExeUrl"
+Assert-True ($hexCliUrl -match '^https://' -and $hexCliUrl -ne $manifestUrl) "Hex cli URL did not resolve: $hexCliUrl"
 Write-Ok "Hex $ver ($HexChannel): windows-x64 + cli targets, SHA-256 present"
 
 # ──────────────────────────────────────────────
