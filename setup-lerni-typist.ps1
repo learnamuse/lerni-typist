@@ -1,4 +1,4 @@
-<# 
+﻿<# 
 .SYNOPSIS
     Lerni Typist - one-click setup: Hex + TinyASR server for local voice dictation.
     Run in PowerShell (no admin needed). Creates a portable, self-contained install.
@@ -52,29 +52,39 @@ $script:WarnCount = 0
 # Helpers: mascot banner, step reporting + verification
 # ──────────────────────────────────────────────
 function Show-Banner {
-    # Green bear mascot (ASCII only: renders in every Windows console code page)
-    $bear = @(
-        '       .-""""""-.',
-        '      /  .-  -.  \',
-        '     |  ( o  o )  |',
-        '     |    \__/    |',
-        '      \  .____.  /',
-        "       '-......-'"
-    )
-    $side = @(
-        '',
-        '   L E R N I   T Y P I S T',
-        '',
-        '   local voice dictation',
-        '   Hex + TinyASR backend',
-        ''
-    )
-    $sideColor = @('Gray', 'Yellow', 'Gray', 'Gray', 'Cyan', 'Gray')
+    # Green bear mascot. Braille art requires this file to stay UTF-8 with BOM (PS 5.1 reads BOM-less as ANSI).
+    $bear = @'
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣀⣀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣴⡾⠟⠛⠉⠉⠛⠻⢷⣦⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⡿⠋⠀⠀⠀⠀⠀⣠⣴⣶⣿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⣿⠀⠀⠀⠀⠀⢠⣾⠟⠉⠀⠀⠀⢿⣇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣧⣀⣀⣀⣀⣀⣿⡃⠀⠀⠀⠀⠀⢸⣿⠀⠀⠀⠀⠀⠀⠀⠀⣀⡀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣶⡾⠿⠛⠛⠋⠉⠉⠛⠛⠻⠿⣶⣤⣄⠀⢀⣾⠇⠀⠀⠀⠀⠀⠀⠠⢾⣽⡗⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣴⡿⠛⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⢿⣾⣏⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⣀⡀⠀⠀⠀⠀⣠⡾⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⢿⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣀⠀⠀⠀⠀⠀⠀
+⠀⠀⢀⣤⣶⠿⠛⠛⠛⠿⣶⣦⣾⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⣿⡄⠀⠀⠀⠀⠀⠀⠈⢫⡿⠃⠀⠀⠀⠀⠀
+⠀⣰⡿⠋⠁⠀⠀⠀⠀⠀⣴⡿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⢰⡿⠁⠀⠀⠀⠀⠀⠀⣼⡟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣷⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⣿⡇⢀⣠⣴⣶⠶⣶⣶⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⣾⣿⣷⡄⠀⠀⠀⠀⢘⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⣿⣷⡿⠋⠁⠀⠀⠀⣿⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣿⡿⠃⠀⠀⠀⠀⢸⡿⠀⠀⠀⣠⡶⠛⢻⠛⢶⡄⠀⠀⠀⠀
+⠸⣿⡇⠀⠀⠀⠀⠀⣿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⡠⠄⠀⠤⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣾⠇⠀⣠⡾⠋⠀⠀⠀⠓⠬⣿⠀⠀⠀⠀
+⠀⠙⢿⣦⣄⡀⠀⠀⣿⡆⠀⠀⠀⠀⠀⠀⠀⠀⣀⣀⡀⠀⠀⠀⡴⢱⣿⣿⡆⠀⠈⡆⠀⠀⠀⠀⠀⠀⢀⣾⣿⣤⣴⡟⠁⠀⠀⠀⠀⠀⣼⡏⠀⠀⠀⠀
+⠀⠀⠀⠉⠛⠛⠛⠛⢿⣇⠀⠀⠀⠀⠀⠀⠀⣼⣿⣿⣿⡄⠀⠀⠁⠀⣹⡏⠛⠛⢣⠁⠀⠀⠀⠀⢀⣰⣿⡏⠀⠀⠀⠀⠀⠀⠀⠀⢠⣾⠏⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⡄⠀⠀⠀⠀⠀⠀⠘⠿⠿⠟⠀⠀⠘⠛⠻⢿⡅⠀⠈⠀⠀⠀⠀⣀⣴⣿⣿⠟⠁⠀⠀⢀⠀⠀⠀⠀⠀⢹⡇⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⣿⣄⠀⠀⠀⠀⠀⢀⣤⡾⠟⠛⠿⢶⣄⠀⠀⠀⠀⠀⠀⣀⣴⣾⠟⢉⣾⠃⠀⠀⠀⢀⣾⣁⠀⠀⠀⠀⣸⡇⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⢀⣴⠶⠀⠀⠀⠀⠈⢿⣧⣄⠀⠀⠀⣾⠏⠀⠀⠀⠀⠀⠙⣷⠀⢀⣠⣴⡾⠿⣻⣵⠀⣼⡇⠀⠀⠀⢀⣾⠃⠈⢣⠀⠀⠀⣿⣥⣴⣶⣦⣤⡀⠀
+⠀⠀⠀⠈⠻⠶⠖⠀⠀⠀⠀⠀⠉⠻⢷⣦⣄⣻⣧⡀⠀⠀⠀⠀⠀⢻⡿⠟⠋⠁⠀⠀⢇⠀⠀⠘⣷⣤⣠⣴⠿⠃⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⡍⣿⡄
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠛⠛⢻⡟⠀⠀⠀⠀⣼⡇⠀⠀⠀⠀⠀⠈⠢⣀⡀⠀⠉⠉⠁⠀⠀⠀⠀⠁⠀⠀⠀⠀⠀⠀⠀⠀⢇⣾⠇
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣧⡀⠀⢀⣴⡟⠛⠷⣦⣄⣀⣀⠀⠀⠀⠈⠉⠉⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⣀⣀⣀⣤⣴⡾⠋⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠛⠛⠉⠀⠀⠀⠀⠉⠉⠛⠛⠛⠿⠿⠿⠿⠶⠶⠿⠿⠿⠿⠛⠛⠛⠛⠛⠉⠉⠁⠀⠀⠀⠀
+'@
     Write-Host ""
-    for ($i = 0; $i -lt $bear.Count; $i++) {
-        Write-Host $bear[$i] -NoNewline -ForegroundColor Green
-        Write-Host $side[$i] -ForegroundColor $sideColor[$i]
+    foreach ($line in ($bear -split "`r?`n")) {
+        Write-Host "  $line" -ForegroundColor Green
     }
+    Write-Host ""
+    Write-Host "   L E R N I   T Y P I S T" -ForegroundColor Yellow
+    Write-Host "   local voice dictation  |  Hex + TinyASR backend" -ForegroundColor Gray
     Write-Host ""
     Write-Host "  Install folder  " -NoNewline -ForegroundColor DarkGray
     Write-Host $InstallDir -ForegroundColor Gray
