@@ -8,14 +8,15 @@
     - Downloads TinyASR server + English model pack
     - Writes Hex settings to use TinyASR via Custom API (merges, backs up)
     - Creates Start Menu shortcuts, and auto-starts the TinyASR server at login
+    - If an older Lerni Typist Hex exists, asks: keep it or download the new one (shows size)
     - Asks whether to disable Hex auto-updates (or pass -DisableUpdates to skip the prompt;
       an elevated shell is needed for the HKLM policy key)
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\setup-lerni-typist.ps1
+    powershell -ExecutionPolicy Bypass -File .\lib\lerni-typist.ps1
 
 .EXAMPLE
-    .\setup-lerni-typist.bat
+    .\SETUP.bat
     Double-click launcher: runs this script and keeps the window open at the end.
 #>
 
@@ -103,6 +104,20 @@ function Assert-True {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw "Verification failed: $Message" }
 }
+function Test-VersionOlder {
+    # True when Hex version $A is older than $B. Handles "1.2.3" and "0.0.0-dev-2480" (dev = prerelease).
+    param([string]$A, [string]$B)
+    $pa = [regex]::Match($A, '^(\d+)\.(\d+)\.(\d+)(?:-dev-(\d+))?$')
+    $pb = [regex]::Match($B, '^(\d+)\.(\d+)\.(\d+)(?:-dev-(\d+))?$')
+    if (-not $pa.Success -or -not $pb.Success) { return $false }
+    $na = @([int]$pa.Groups[1].Value, [int]$pa.Groups[2].Value, [int]$pa.Groups[3].Value, $(if ($pa.Groups[4].Success) { [int]$pa.Groups[4].Value } else { [int]::MaxValue }))
+    $nb = @([int]$pb.Groups[1].Value, [int]$pb.Groups[2].Value, [int]$pb.Groups[3].Value, $(if ($pb.Groups[4].Success) { [int]$pb.Groups[4].Value } else { [int]::MaxValue }))
+    for ($i = 0; $i -lt 4; $i++) {
+        if ($na[$i] -lt $nb[$i]) { return $true }
+        if ($na[$i] -gt $nb[$i]) { return $false }
+    }
+    return $false
+}
 
 function Get-GitBlobSha {
     # GitHub's contents API sha = git blob SHA-1 over "blob <size>\0" + content.
@@ -124,6 +139,21 @@ function Get-GitBlobSha {
         $sha.Dispose()
     }
 }
+
+function Show-DownloadProgress {
+    param([string]$Name, [long]$Done, [long]$Total, [double]$Seconds)
+    $width = 28
+    if ($Total -gt 0) {
+        $pct = [int][Math]::Min(100, [Math]::Floor($Done * 100 / $Total))
+        $bar = (('#' * [int][Math]::Round($width * $pct / 100)).PadRight($width, '.'))
+        $text = "  .. $Name  [$bar] $('{0,3}' -f $pct)%  " + ("{0,6:N1}/{1:N1} MB" -f ($Done / 1MB), ($Total / 1MB))
+    } else {
+        $text = "  .. $Name  " + ("{0:N1} MB" -f ($Done / 1MB))
+    }
+    if ($Seconds -gt 0.5) { $text += ("  {0:N1} MB/s" -f (($Done / 1MB) / $Seconds)) }
+    Write-Host ("`r" + $text.PadRight(78)) -NoNewline -ForegroundColor Cyan
+}
+function Clear-DownloadProgress { Write-Host ("`r" + (" " * 78) + "`r") -NoNewline }
 
 function Download-File {
     param(
@@ -163,8 +193,40 @@ function Download-File {
     Write-Host "  .. Downloading: $Url" -ForegroundColor DarkGray
     $partial = "$OutPath.partial"
     if (Test-Path $partial) { Remove-Item $partial -Force }
+    $fileName = Split-Path $OutPath -Leaf
     $wc = [System.Net.WebClient]::new()
-    $wc.DownloadFile($Url, $partial)
+    $in = $null; $out = $null; $completed = $false
+    try {
+        $in = $wc.OpenRead($Url)
+        $total = 0L
+        if ($ExpectedSize -gt 0) { $total = $ExpectedSize }
+        elseif ($wc.ResponseHeaders['Content-Length']) { $total = [long]$wc.ResponseHeaders['Content-Length'] }
+        $out = [IO.File]::Create($partial)
+        $buffer = New-Object byte[] 131072
+        $done = 0L
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $lastDraw = -1000L
+        while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $out.Write($buffer, 0, $n)
+            $done += $n
+            if ($sw.ElapsedMilliseconds - $lastDraw -ge 200) {
+                $lastDraw = $sw.ElapsedMilliseconds
+                Show-DownloadProgress $fileName $done $total $sw.Elapsed.TotalSeconds
+            }
+        }
+        $finalTotal = if ($total -gt 0) { $total } else { $done }
+        Show-DownloadProgress $fileName $done $finalTotal $sw.Elapsed.TotalSeconds
+        Clear-DownloadProgress
+        $completed = $true
+    } finally {
+        if ($out) { $out.Dispose() }
+        if ($in) { $in.Dispose() }
+        $wc.Dispose()
+        if (-not $completed) {
+            Clear-DownloadProgress
+            if (Test-Path $partial) { Remove-Item $partial -Force -ErrorAction SilentlyContinue }
+        }
+    }
     if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
     Move-Item $partial $OutPath -Force
 
@@ -209,8 +271,7 @@ Write-Ok "Hex is not running"
 Ensure-Dir $InstallDir
 Ensure-Dir "$InstallDir\hex"
 Ensure-Dir "$InstallDir\tinyasr\models"
-Ensure-Dir "$InstallDir\bin"
-foreach ($d in @($InstallDir, "$InstallDir\hex", "$InstallDir\tinyasr\models", "$InstallDir\bin")) {
+foreach ($d in @($InstallDir, "$InstallDir\hex", "$InstallDir\tinyasr\models")) {
     Assert-True (Test-Path $d) "Folder missing: $d"
 }
 Write-Ok "Folders ready under $InstallDir"
@@ -244,18 +305,117 @@ Assert-True ($hexExeUrl -match '^https://' -and $hexExeUrl -ne $manifestUrl) "He
 Assert-True ($hexCliUrl -match '^https://' -and $hexCliUrl -ne $manifestUrl) "Hex cli URL did not resolve: $hexCliUrl"
 Write-Ok "Hex $ver ($HexChannel): windows-x64 + cli targets, SHA-256 present"
 
-# ──────────────────────────────────────────────
-# 3. Download Hex portable + CLI
-# ──────────────────────────────────────────────
-Start-Step "Download Hex $ver"
-Download-File $hexExeUrl "$InstallDir\hex\hex.exe" $hexExeSha
-Download-File $hexCliUrl "$InstallDir\bin\hex.com" $hexCliSha
+# Existing Hex: Lerni Typist copy first, else the official direct install (%APPDATA%\hex).
+$hexDownloadBytes = 0L
+if ($winExe.PSObject.Properties['size']) { $hexDownloadBytes += [long]$winExe.size }
+if ($winCli.PSObject.Properties['size']) { $hexDownloadBytes += [long]$winCli.size }
+$sizeText = if ($hexDownloadBytes -gt 0) { "download $('{0:N1}' -f ($hexDownloadBytes / 1MB)) MB" } else { "size unknown" }
+$hexExePath = "$InstallDir\hex\hex.exe"
+$hexCliPath = "$InstallDir\hex\hex.com"
+$useExistingHex = $false
+$foundHex = $null
+$existingVer = $null
+if (Test-Path $hexCliPath) {
+    try { $existingVer = (& $hexCliPath --version 2>$null) -split '\s+' | Select-Object -Last 1 } catch { }
+    if ($existingVer -eq $ver) {
+        Write-Ok "Lerni Typist Hex already at $ver"
+    } elseif ($existingVer) {
+        $foundHex = [pscustomobject]@{ Source = 'Lerni Typist'; Version = $existingVer; Exe = $hexExePath; Cli = $hexCliPath }
+    } else {
+        Write-Warn "Existing files in $InstallDir look unusable; they will be re-downloaded."
+    }
+}
+if (-not $foundHex -and -not $existingVer) {
+    # Official direct install: %APPDATA%\hex\install.json + current-version + versions\<ver>\hex.exe.
+    $appDataHex = "$env:APPDATA\hex"
+    if ((Test-Path "$appDataHex\install.json") -and (Test-Path "$appDataHex\current-version")) {
+        $officialVer = (Get-Content "$appDataHex\current-version" -Raw).Trim()
+        $officialExe = Join-Path $appDataHex "versions\$officialVer\hex.exe"
+        if (-not (Test-Path $officialExe)) {
+            $latestDir = Get-ChildItem "$appDataHex\versions" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+            if ($latestDir) { $officialExe = Join-Path $latestDir.FullName 'hex.exe'; $officialVer = $latestDir.Name }
+        }
+        $officialCli = Join-Path $appDataHex 'bin\hex.com'
+        if (-not (Test-Path $officialCli)) { $officialCli = Join-Path $appDataHex "versions\$officialVer\hex.com" }
+        if ($officialVer -and (Test-Path $officialExe) -and (Test-Path $officialCli)) {
+            try {
+                $probe = (& $officialCli --version 2>$null) -split '\s+' | Select-Object -Last 1
+                if ($probe) { $officialVer = $probe }
+            } catch { }
+            $foundHex = [pscustomobject]@{ Source = 'installed'; Version = $officialVer; Exe = $officialExe; Cli = $officialCli }
+        }
+    }
+}
+if ($foundHex) {
+    $relation = if (Test-VersionOlder $foundHex.Version $ver) { "Older" } else { "Different" }
+    $label = if ($foundHex.Source -eq 'Lerni Typist') { "Lerni Typist Hex" } else { "Hex install" }
+    Write-Host "  $relation ${label} found: $($foundHex.Version) at $(Split-Path $foundHex.Exe -Parent) (setup version: $ver, $sizeText)." -ForegroundColor Cyan
+    $answer = "d"
+    try {
+        $answer = Read-Host "  [K]eep $($foundHex.Version) / [D]ownload $ver ($sizeText) [D]"
+    } catch { }
+    if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
+        $useExistingHex = $true
+        $hexExePath = $foundHex.Exe
+        $hexCliPath = $foundHex.Cli
+        Write-Warn "Keeping Hex $($foundHex.Version); $ver not downloaded. Remote Dictation may be missing or outdated in the old version."
+    } else {
+        Write-Ok "Will download Hex $ver ($sizeText)"
+        if ($foundHex.Source -ne 'Lerni Typist') {
+            Write-Warn "Existing Hex $($foundHex.Version) stays installed; Lerni Typist will use its own portable copy in $InstallDir."
+        }
+    }
+}
+$oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
+if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
+    Write-Warn "Old Lerni Typist folder found at $oldInstall (not used any more; safe to delete)."
+}
+$uninstallRoots = @(
+    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+)
+foreach ($root in $uninstallRoots) {
+    $apps = Get-ItemProperty $root -ErrorAction SilentlyContinue | Where-Object {
+        $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match '^Hex(\s|$)'
+    }
+    foreach ($app in $apps) {
+        $where = if ($app.InstallLocation) { " at $($app.InstallLocation)" } else { "" }
+        $installedVer = if ($app.DisplayVersion) { $app.DisplayVersion } else { "unknown version" }
+        if ($app.DisplayVersion -eq $ver) {
+            Write-Ok "Installed Hex matches $ver ($($app.DisplayName)$where)"
+        } else {
+            Write-Warn "Other Hex install found: $($app.DisplayName) $installedVer$where. Lerni Typist uses its own portable Hex $ver - start it from the 'Hex Dictation' shortcut, or uninstall the old Hex to avoid confusion."
+        }
+    }
+}
 
-Assert-True ((Test-Path "$InstallDir\hex\hex.exe") -and (Test-Path "$InstallDir\bin\hex.com")) "Hex files missing after download"
-# Probe with hex.com (the console entry point) — hex.exe is GUI-only.
-$reported = (& "$InstallDir\bin\hex.com" --version) -split '\s+' | Select-Object -Last 1
-Assert-True ($reported -eq $ver) "downloaded Hex reports '$reported', expected '$ver'"
-Write-Ok "Hex $reported runs"
+# ──────────────────────────────────────────────
+# 3. Hex portable + CLI: keep the old copy or download the manifest version
+# ──────────────────────────────────────────────
+if ($useExistingHex) {
+    Start-Step "Keep existing Hex $($foundHex.Version)"
+    Assert-True ((Test-Path $hexExePath) -and (Test-Path $hexCliPath)) "Existing Hex files missing"
+    # Probe with hex.com (the console entry point) — hex.exe is GUI-only.
+    $rawVersion = & $hexCliPath --version 2>$null
+    Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start (exit $LASTEXITCODE)"
+    $reported = ($rawVersion -split '\s+' | Select-Object -Last 1)
+    Assert-True ($reported -eq $foundHex.Version) "existing Hex reports '$reported', expected '$($foundHex.Version)'"
+    Write-Ok "Using existing Hex $reported at $(Split-Path $hexExePath -Parent) (download of $ver skipped)"
+} else {
+    Start-Step "Download Hex $ver ($sizeText)"
+    # hex.com must sit next to hex.exe: it looks for sibling hex.exe and refuses to run otherwise.
+    Download-File $hexExeUrl $hexExePath $hexExeSha
+    Download-File $hexCliUrl $hexCliPath $hexCliSha
+
+    Assert-True ((Test-Path $hexExePath) -and (Test-Path $hexCliPath)) "Hex files missing after download"
+    # Probe with hex.com (the console entry point) — hex.exe is GUI-only.
+    $rawVersion = & $hexCliPath --version 2>$null
+    Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start (exit $LASTEXITCODE)"
+    $reported = ($rawVersion -split '\s+' | Select-Object -Last 1)
+    Assert-True ($reported -eq $ver) "downloaded Hex reports '$reported', expected '$ver'"
+    Write-Ok "Hex $reported runs"
+}
 
 # ──────────────────────────────────────────────
 # 4. Download TinyASR server + models (skips files already on disk that verify)
@@ -369,9 +529,9 @@ Ensure-Dir "$startMenu\Lerni Typist"
 
 # Hex shortcut (Arguments 'app' mirrors the official installer)
 $sc = $shell.CreateShortcut("$startMenu\Lerni Typist\Hex Dictation.lnk")
-$sc.TargetPath = "$InstallDir\hex\hex.exe"
+$sc.TargetPath = $hexExePath
 $sc.Arguments = 'app'
-$sc.WorkingDirectory = "$InstallDir\hex"
+$sc.WorkingDirectory = (Split-Path $hexExePath -Parent)
 $sc.Description = "Hex voice dictation with TinyASR backend"
 $sc.Save()
 
@@ -441,8 +601,8 @@ if (-not $doDisable) {
 # ──────────────────────────────────────────────
 Start-Step "Final verification"
 $expectedFiles = @(
-    "$InstallDir\hex\hex.exe",
-    "$InstallDir\bin\hex.com",
+    $hexExePath,
+    $hexCliPath,
     "$InstallDir\tinyasr\tinyasr-server.exe",
     "$InstallDir\tinyasr\models\en-ru-uk.tzf.gz",
     "$InstallDir\tinyasr\models\silero_vad.onnx.gz",
