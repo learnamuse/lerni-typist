@@ -8,10 +8,15 @@
     - Downloads TinyASR server + English model pack
     - Writes Hex settings to use TinyASR via Custom API (merges, backs up)
     - Creates Start Menu shortcuts, and auto-starts the TinyASR server at login
-    - Optional: disables Hex auto-updates (needs an elevated shell for HKLM)
+    - Asks whether to disable Hex auto-updates (or pass -DisableUpdates to skip the prompt;
+      an elevated shell is needed for the HKLM policy key)
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\setup-hex-tinyasr.ps1
+
+.EXAMPLE
+    .\setup-hex-tinyasr.bat
+    Double-click launcher: runs this script and keeps the window open at the end.
 #>
 
 [CmdletBinding()]
@@ -28,7 +33,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $script:StepNo = 0
-$script:StepTotal = if ($DisableUpdates) { 9 } else { 8 }
+$script:StepTotal = 9
 $script:WarnCount = 0
 
 Write-Host "=== Hex + TinyASR Local Dictation Setup ===" -ForegroundColor Cyan
@@ -342,10 +347,22 @@ foreach ($l in $shortcutPaths) {
 Write-Ok "Shortcuts created: 2 in Start Menu, 1 in Startup (auto-start server at login)"
 
 # ──────────────────────────────────────────────
-# 8. Optional: Disable Hex auto-updates (policy registry value)
+# 8. Optional: disable Hex auto-updates (prompts unless -DisableUpdates)
 # ──────────────────────────────────────────────
-if ($DisableUpdates) {
-    Start-Step "Disable Hex auto-updates"
+Start-Step "Hex auto-updates"
+$doDisable = $DisableUpdates.IsPresent
+if (-not $doDisable) {
+    try {
+        $answer = Read-Host "  Disable Hex auto-updates? [y/N]"
+        $doDisable = $answer.Trim() -match '^(y|yes)$'
+    } catch {
+        # Non-interactive host (e.g. automation): keep default of not touching the registry.
+        $doDisable = $false
+    }
+}
+if (-not $doDisable) {
+    Write-Ok "Auto-updates left enabled (re-run with -DisableUpdates to turn them off)"
+} else {
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
         [Security.Principal.WindowsBuiltInRole]::Administrator)
     $key = if ($isAdmin) { "HKLM\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU\SOFTWARE\Policies\Anomaly\Hex" }

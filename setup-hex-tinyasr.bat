@@ -1,0 +1,18 @@
+@echo off
+setlocal
+set "SCRIPT=%~dp0setup-hex-tinyasr.ps1"
+if not exist "%SCRIPT%" (
+    set "SCRIPT=%TEMP%\setup-hex-tinyasr.ps1"
+    echo Setup script not found next to this launcher. Downloading latest from GitHub...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/learnamuse/lerni-typist/main/setup-hex-tinyasr.ps1' -OutFile (Join-Path $env:TEMP 'setup-hex-tinyasr.ps1')"
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" %*
+set "RC=%ERRORLEVEL%"
+echo.
+if not "%RC%"=="0" (
+    echo Setup FAILED ^(exit code %RC%^). Read the error above, fix it, then run this launcher again.
+) else (
+    echo Setup finished successfully. You can close this window.
+)
+pause
+exit /b %RC%
