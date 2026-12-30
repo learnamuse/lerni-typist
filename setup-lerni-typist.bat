@@ -1,10 +1,10 @@
 @echo off
 setlocal
-set "SCRIPT=%~dp0setup-hex-tinyasr.ps1"
+set "SCRIPT=%~dp0setup-lerni-typist.ps1"
 if not exist "%SCRIPT%" (
-    set "SCRIPT=%TEMP%\setup-hex-tinyasr.ps1"
+    set "SCRIPT=%TEMP%\setup-lerni-typist.ps1"
     echo Setup script not found next to this launcher. Downloading latest from GitHub...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/learnamuse/lerni-typist/main/setup-hex-tinyasr.ps1' -OutFile (Join-Path $env:TEMP 'setup-hex-tinyasr.ps1')"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/learnamuse/lerni-typist/main/setup-lerni-typist.ps1' -OutFile (Join-Path $env:TEMP 'setup-lerni-typist.ps1')"
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" %*
 set "RC=%ERRORLEVEL%"

@@ -12,17 +12,17 @@
       an elevated shell is needed for the HKLM policy key)
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\setup-hex-tinyasr.ps1
+    powershell -ExecutionPolicy Bypass -File .\setup-lerni-typist.ps1
 
 .EXAMPLE
-    .\setup-hex-tinyasr.bat
+    .\setup-lerni-typist.bat
     Double-click launcher: runs this script and keeps the window open at the end.
 #>
 
 [CmdletBinding()]
 param(
     [switch]$DisableUpdates,
-    [string]$InstallDir = "$env:LOCALAPPDATA\hex-tinyasr",
+    [string]$InstallDir = "$env:LOCALAPPDATA\lerni-typist",
     [ValidateSet("dev", "stable")]
     [string]$HexChannel = "dev"
 )
@@ -244,7 +244,7 @@ Write-Ok "Hex $reported runs"
 # 4. Download TinyASR server + models (skips files already on disk that verify)
 # ──────────────────────────────────────────────
 Start-Step "Download TinyASR server + models"
-$ghHeaders = @{ 'User-Agent' = 'hex-tinyasr-setup' }
+$ghHeaders = @{ 'User-Agent' = 'lerni-typist-setup' }
 
 # Server: latest release asset + its sha256/size from the GitHub API.
 # shortcut: tracks /latest (auto-upgrades on re-run); pin a release when reproducibility matters
@@ -348,10 +348,10 @@ Start-Step "Create Start Menu + Startup shortcuts"
 $shell = New-Object -ComObject WScript.Shell
 $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $startup = "$startMenu\Startup"
-Ensure-Dir "$startMenu\Hex + TinyASR"
+Ensure-Dir "$startMenu\Lerni Typist"
 
 # Hex shortcut (Arguments 'app' mirrors the official installer)
-$sc = $shell.CreateShortcut("$startMenu\Hex + TinyASR\Hex Dictation.lnk")
+$sc = $shell.CreateShortcut("$startMenu\Lerni Typist\Hex Dictation.lnk")
 $sc.TargetPath = "$InstallDir\hex\hex.exe"
 $sc.Arguments = 'app'
 $sc.WorkingDirectory = "$InstallDir\hex"
@@ -359,7 +359,7 @@ $sc.Description = "Hex voice dictation with TinyASR backend"
 $sc.Save()
 
 # TinyASR server shortcut (manual start)
-$sc = $shell.CreateShortcut("$startMenu\Hex + TinyASR\TinyASR Server.lnk")
+$sc = $shell.CreateShortcut("$startMenu\Lerni Typist\TinyASR Server.lnk")
 $sc.TargetPath = "$InstallDir\tinyasr\start-server.bat"
 $sc.WorkingDirectory = "$InstallDir\tinyasr"
 $sc.Description = "Start TinyASR transcription server (keep running for dictation)"
@@ -375,8 +375,8 @@ $sc.Description = "TinyASR transcription server (Hex backend)"
 $sc.Save()
 
 $shortcutPaths = @(
-    "$startMenu\Hex + TinyASR\Hex Dictation.lnk",
-    "$startMenu\Hex + TinyASR\TinyASR Server.lnk",
+    "$startMenu\Lerni Typist\Hex Dictation.lnk",
+    "$startMenu\Lerni Typist\TinyASR Server.lnk",
     "$startup\TinyASR Server.lnk"
 )
 foreach ($l in $shortcutPaths) {
