@@ -1,6 +1,6 @@
 <# 
 .SYNOPSIS
-    One-click setup: Hex + TinyASR server for local voice dictation.
+    Lerni Typist - one-click setup: Hex + TinyASR server for local voice dictation.
     Run in PowerShell (no admin needed). Creates a portable, self-contained install.
 
 .DESCRIPTION
@@ -32,24 +32,63 @@ $ProgressPreference = 'SilentlyContinue'
 # Windows PowerShell 5.1 can default to TLS 1.0; GitHub/anoma.ly need 1.2+.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+# Clean exit on any failure: plain message, red, no PowerShell stack trace.
+trap {
+    Write-Host ""
+    Write-Host "  Setup failed" -ForegroundColor Red
+    Write-Host "  $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "  Fix the issue above, then run the setup again." -ForegroundColor DarkGray
+    exit 1
+}
+
+try { $Host.UI.RawUI.WindowTitle = "Lerni Typist Setup" } catch { }
+
 $script:StepNo = 0
 $script:StepTotal = 9
 $script:WarnCount = 0
 
-Write-Host "=== Hex + TinyASR Local Dictation Setup ===" -ForegroundColor Cyan
-Write-Host "Install folder: $InstallDir" -ForegroundColor Gray
-
 # ──────────────────────────────────────────────
-# Helpers: step reporting + verification
+# Helpers: mascot banner, step reporting + verification
 # ──────────────────────────────────────────────
+function Show-Banner {
+    # Green bear mascot (ASCII only: renders in every Windows console code page)
+    $bear = @(
+        '       .-""""""-.',
+        '      /  .-  -.  \',
+        '     |  ( o  o )  |',
+        '     |    \__/    |',
+        '      \  .____.  /',
+        "       '-......-'"
+    )
+    $side = @(
+        '',
+        '   L E R N I   T Y P I S T',
+        '',
+        '   local voice dictation',
+        '   Hex + TinyASR backend',
+        ''
+    )
+    $sideColor = @('Gray', 'Yellow', 'Gray', 'Gray', 'Cyan', 'Gray')
+    Write-Host ""
+    for ($i = 0; $i -lt $bear.Count; $i++) {
+        Write-Host $bear[$i] -NoNewline -ForegroundColor Green
+        Write-Host $side[$i] -ForegroundColor $sideColor[$i]
+    }
+    Write-Host ""
+    Write-Host "  Install folder  " -NoNewline -ForegroundColor DarkGray
+    Write-Host $InstallDir -ForegroundColor Gray
+    Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
+}
 function Start-Step {
     param([string]$Title)
     $script:StepNo++
     Write-Host ""
-    Write-Host "[$($script:StepNo)/$($script:StepTotal)] $Title" -ForegroundColor Cyan
+    Write-Host "  [$($script:StepNo)/$($script:StepTotal)] $Title" -ForegroundColor Cyan
+    Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
 }
-function Write-Ok   { param([string]$Msg) Write-Host "  OK: $Msg" -ForegroundColor Green }
-function Write-Warn { param([string]$Msg) $script:WarnCount++; Write-Host "  WARN: $Msg" -ForegroundColor Yellow }
+function Write-Ok   { param([string]$Msg) Write-Host "  [OK]  " -NoNewline -ForegroundColor Green; Write-Host $Msg }
+function Write-Warn { param([string]$Msg) $script:WarnCount++; Write-Host "  [!]   " -NoNewline -ForegroundColor Yellow; Write-Host $Msg -ForegroundColor Yellow }
 function Assert-True {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw "Verification failed: $Message" }
@@ -111,7 +150,7 @@ function Download-File {
         Write-Warn "Existing file failed check ($why); downloading again: $OutPath"
     }
 
-    Write-Host "  Downloading: $Url" -ForegroundColor DarkGray
+    Write-Host "  .. Downloading: $Url" -ForegroundColor DarkGray
     $partial = "$OutPath.partial"
     if (Test-Path $partial) { Remove-Item $partial -Force }
     $wc = [System.Net.WebClient]::new()
@@ -150,6 +189,7 @@ function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Ite
 # ──────────────────────────────────────────────
 # 1. Pre-flight: Hex must be closed (it rewrites settings.json on exit)
 # ──────────────────────────────────────────────
+Show-Banner
 Start-Step "Pre-flight: Hex closed, folders ready"
 if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
     throw "Hex is running. Quit Hex from the tray, then re-run this script."
@@ -408,14 +448,20 @@ if ($script:WarnCount -gt 0) {
     Write-Host "  $($script:WarnCount) warning(s) above - review before relying on this install." -ForegroundColor Yellow
 }
 
-Write-Host "`n=== SETUP COMPLETE ===" -ForegroundColor Cyan
+$inner = 58
+$boxTitle = "LERNI TYPIST  -  setup complete"
 Write-Host ""
-Write-Host "To use:" -ForegroundColor Yellow
-Write-Host "  1. TinyASR Server starts automatically at login (or run 'TinyASR Server' from Start Menu now)"
-Write-Host "  2. Run 'Hex Dictation' from the Start Menu"
-Write-Host "  3. Hold left Alt, speak, release -> text pastes at cursor"
+Write-Host ("  +" + ("-" * $inner) + "+") -ForegroundColor Green
+Write-Host ("  |" + (" " + $boxTitle).PadRight($inner) + "|") -ForegroundColor Green
+Write-Host ("  +" + ("-" * $inner) + "+") -ForegroundColor Green
 Write-Host ""
-Write-Host "Files installed to: $InstallDir" -ForegroundColor Gray
-Write-Host "Hex settings:       $settingsFile" -ForegroundColor Gray
+Write-Host "  How to use" -ForegroundColor Yellow
+Write-Host "    1. TinyASR Server starts automatically at login" -ForegroundColor Gray
+Write-Host "       (or run 'TinyASR Server' from the Start Menu now)" -ForegroundColor DarkGray
+Write-Host "    2. Run 'Hex Dictation' from the Start Menu" -ForegroundColor Gray
+Write-Host "    3. Hold left Alt, speak, release -> text pastes at cursor" -ForegroundColor Gray
 Write-Host ""
-Write-Host "To update later: quit Hex, re-run this script (keeps settings, backs up to settings.json.bak)." -ForegroundColor Gray
+Write-Host "  Files installed to: $InstallDir" -ForegroundColor DarkGray
+Write-Host "  Hex settings:       $settingsFile" -ForegroundColor DarkGray
+Write-Host ""
+Write-Host "  To update later: quit Hex, re-run this script (keeps settings, backs up to settings.json.bak)." -ForegroundColor DarkGray

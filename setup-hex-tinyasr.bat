@@ -10,9 +10,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" %*
 set "RC=%ERRORLEVEL%"
 echo.
 if not "%RC%"=="0" (
-    echo Setup FAILED ^(exit code %RC%^). Read the error above, fix it, then run this launcher again.
+    echo Lerni Typist setup FAILED ^(exit code %RC%^). Read the error above, fix it, then run this launcher again.
 ) else (
-    echo Setup finished successfully. You can close this window.
+    echo Lerni Typist setup finished successfully. You can close this window.
 )
 pause
 exit /b %RC%
