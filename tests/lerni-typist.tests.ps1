@@ -18,7 +18,8 @@ if ($parseErrors.Count -gt 0) { throw "Script has parse errors: $($parseErrors[0
 $needed = @(
     'Get-JsonPath', 'Set-JsonPath', 'Remove-JsonPath', 'Get-GitBlobSha',
     'Show-DownloadProgress', 'Clear-DownloadProgress', 'Get-ExistingFileState',
-    'Download-File', 'Clear-HexLerniSettings', 'Write-Ok', 'Write-Warn', 'Write-Detail'
+    'Download-File', 'Clear-HexLerniSettings', 'Get-OfficialHexInfo',
+    'Write-Ok', 'Write-Warn', 'Write-Detail'
 )
 $definitions = $ast.FindAll({
     param($node)
@@ -83,7 +84,14 @@ try {
     Assert-True ($null -eq $after.remote_transcription) 'unreadable fallback kept Lerni keys'
     Assert-True (Test-Path -LiteralPath $backupFile) 'unreadable fallback removed backup'
 
-    # 4. Download cancel, confirm, checksum integrity, and -Confirmed bypass.
+    # 4. Official Hex detection: settings-only folder is not an app install; versions folder is.
+    Remove-Item -LiteralPath $settingsFile, $backupFile -Force -ErrorAction SilentlyContinue
+    Assert-True ($null -eq (Get-OfficialHexInfo)) 'settings-only folder classified as official Hex'
+    New-Item -ItemType Directory -Path (Join-Path $hexDir 'versions') -Force | Out-Null
+    $official = Get-OfficialHexInfo
+    Assert-True ($official -and $official.Root -eq $hexDir) 'official Hex install not detected'
+
+    # 5. Download cancel, confirm, checksum integrity, and -Confirmed bypass.
     $env:APPDATA = $oldAppData
     $srcFile = Join-Path $tempRoot 'src.bin'
     [IO.File]::WriteAllText($srcFile, 'GOODDATA')

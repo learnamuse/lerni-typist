@@ -6,12 +6,17 @@ Local voice dictation for Windows. Hold `Alt`, speak, release — text pastes at
 
 1. Download the [Lerni Typist repository](https://github.com/learnamuse/lerni-typist) (green **Code** button → **Download ZIP**) and extract it. Keep `SETUP.bat` next to the `lib` folder.
 2. Double-click `SETUP.bat` in the extracted folder. If Windows SmartScreen warns, click **More info → Run anyway**.
-3. Choose **1 Install or update**, **2 Check installation**, or **3 Clean uninstall**.
-4. For install: watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
+3. Choose **1 Install or update**, **2 Check installation**, **3 Clean uninstall**, **4 Check TinyASR server status**, or **5 Stop TinyASR server**.
+4. After any flow, type `0` to return to the main menu or press Enter to exit.
+5. For install: watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
 
 **Check installation** shows what is present, what is missing or misconfigured, whether server is running, and whether startup is automatic or manual. It changes nothing.
 
-**Clean uninstall** removes Lerni Typist files, Start Menu/Startup shortcuts, background process, launcher log/backups, temp setup copy, Lerni Typist Hex setting keys, and the Hex auto-update policy if Lerni Typist created it. Official Hex and non-Lerni settings are preserved; current `settings.json` is cleaned in place and `settings.json.bak` is kept as a manual fallback (not restored automatically).
+**Check TinyASR server status** shows whether the server answers on port 8092, which process uses the port, and any running `tinyasr-server.exe` processes.
+
+**Stop TinyASR server** stops Lerni Typist's own server process (current, default, or legacy install folder) without touching other programs.
+
+**Clean uninstall** removes Lerni Typist files, Start Menu/Startup shortcuts, background process, launcher log/backups, temp setup copy, Lerni Typist Hex setting keys, and the Hex auto-update policy if Lerni Typist created it. If an official Hex install is also present (`%APPDATA%\hex` or `Hex.lnk`), the flow states this and asks whether to remove official Hex too (default: keep). Confirming official Hex removal deletes its app folder, `Hex.lnk`, settings/backup, Hex policy registry keys, related uninstall entries, and Hex startup registry values. Otherwise official Hex and non-Lerni settings are preserved; current `settings.json` is cleaned in place and `settings.json.bak` is kept as a manual fallback (not restored automatically).
 
 The launcher runs `lib/lerni-typist.ps1` next to it. Both files are required; there is no remote-script fallback.
 

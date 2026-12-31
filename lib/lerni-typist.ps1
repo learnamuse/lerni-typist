@@ -711,20 +711,112 @@ function Invoke-CheckInstallation {
     }
 }
 
+function Get-OfficialHexInfo {
+    $root = "$env:APPDATA\hex"
+    $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hex.lnk"
+    if (-not ((Test-Path -LiteralPath "$root\install.json") -or (Test-Path -LiteralPath "$root\versions") -or (Test-Path -LiteralPath $shortcut))) { return $null }
+    [pscustomobject]@{ Root = $root; Shortcut = $shortcut }
+}
+function Remove-EmptyRegistryKeyIfUnused {
+    param([string]$Key)
+    if (-not (Test-Path -LiteralPath $Key)) { return }
+    if (@(Get-ChildItem -LiteralPath $Key -Force -ErrorAction SilentlyContinue).Count -ne 0) { return }
+    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    if ($item -and @($item.Property).Count -ne 0) { return }
+    Remove-Item -LiteralPath $Key -Force -ErrorAction SilentlyContinue
+}
+function Remove-OfficialHexInstall {
+    param([string]$Root)
+    $failures = @()
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcutPaths = @(
+        "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hex.lnk",
+        "$env:USERPROFILE\Desktop\Hex.lnk",
+        "$env:PUBLIC\Desktop\Hex.lnk"
+    ) | Select-Object -Unique
+    foreach ($lnk in $shortcutPaths) {
+        if (-not (Test-Path -LiteralPath $lnk)) { continue }
+        $owned = $false
+        try {
+            $sc = $shell.CreateShortcut($lnk)
+            $target = "$($sc.TargetPath)"
+            if ($target -like "$Root*" -or (($sc.Description -like '*Hex*') -and ($target -match '(?i)\\hex'))) { $owned = $true }
+        } catch { }
+        if (-not $owned) {
+            Write-Warn "Shortcut not recognized as official Hex; left in place" $lnk
+            continue
+        }
+        try {
+            Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop
+            Write-Ok "Removed official Hex shortcut" $lnk
+        } catch {
+            Write-Warn "Could not remove official Hex shortcut" "$lnk - $($_.Exception.Message)"
+            $failures += $lnk
+        }
+    }
+    foreach ($regKey in $script:AllowedHexPolicyKeys) {
+        if (-not (Test-Path -LiteralPath $regKey)) { continue }
+        try {
+            Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction Stop
+            Write-Ok "Removed Hex registry key" $regKey
+            $parent = Split-Path $regKey -Parent
+            Remove-EmptyRegistryKeyIfUnused $parent
+        } catch {
+            Write-Warn "Could not remove Hex registry key" "$regKey - $($_.Exception.Message)"
+            $failures += $regKey
+        }
+    }
+    $uninstallRoots = @(
+        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+    )
+    foreach ($rootKey in $uninstallRoots) {
+        if (-not (Test-Path -LiteralPath $rootKey)) { continue }
+        foreach ($key in @(Get-ChildItem -LiteralPath $rootKey -ErrorAction SilentlyContinue)) {
+            $props = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+            if (-not $props) { continue }
+            if ("$($props.DisplayName)" -notmatch '^Hex(\s|$)' -and "$($key.PSChildName)" -notmatch '^Hex(\s|$)') { continue }
+            try {
+                Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop
+                Write-Ok "Removed Hex uninstall entry" "$($props.DisplayName) ($($key.PSChildName))"
+            } catch {
+                Write-Warn "Could not remove Hex uninstall entry" "$($key.PSChildName) - $($_.Exception.Message)"
+                $failures += $key.PSChildName
+            }
+        }
+    }
+    foreach ($runKey in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")) {
+        if (-not (Test-Path -LiteralPath $runKey)) { continue }
+        $props = Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue
+        if (-not $props) { continue }
+        foreach ($prop in @($props.PSObject.Properties)) {
+            if ($prop.Name -like 'PS*' -or "$($prop.Value)" -notlike "*$Root*") { continue }
+            try {
+                Remove-ItemProperty -LiteralPath $runKey -Name $prop.Name -ErrorAction Stop
+                Write-Ok "Removed Hex startup registry value" "$runKey\$($prop.Name)"
+            } catch {
+                Write-Warn "Could not remove Hex startup registry value" "$runKey\$($prop.Name) - $($_.Exception.Message)"
+                $failures += "$runKey\$($prop.Name)"
+            }
+        }
+    }
+    if (Test-Path -LiteralPath $Root) {
+        try {
+            Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction Stop
+            Write-Ok "Removed official Hex folder" $Root
+        } catch {
+            Write-Warn "Could not remove official Hex folder" "$Root - $($_.Exception.Message)"
+            $failures += $Root
+        }
+    }
+    return $failures
+}
+
 function Invoke-Uninstall {
     Write-Host ""
     Write-Host "  Clean uninstall" -ForegroundColor Cyan
     Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
-    Write-Host "  This removes Lerni Typist files, shortcuts, and TinyASR Server." -ForegroundColor Gray
-    $answer = ""
-    try { $answer = Read-Host "  Remove Lerni Typist? Type Y for yes or N for no - press Enter for no" } catch { }
-    if (-not ($answer -and $answer.Trim() -match '^(y|yes)$')) {
-        Write-Ok "Uninstall cancelled"
-        return
-    }
-    if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
-        throw "Hex is running. Quit Hex from the tray, then run uninstall again."
-    }
     $leftovers = @()
     $candidateDirs = @($InstallDir, "$env:LOCALAPPDATA\lerni-typist", "$env:LOCALAPPDATA\hex-tinyasr") | Select-Object -Unique
     $shell = New-Object -ComObject WScript.Shell
@@ -746,97 +838,214 @@ function Invoke-Uninstall {
             if ($raw -match '127\.0\.0\.1:8092|labs\.remote_dictation') { $hasLerni = $true }
         } catch { }
     }
-    if (-not $hasLerni) {
+    $officialHex = Get-OfficialHexInfo
+    if (-not $hasLerni -and -not $officialHex) {
         Write-Ok "Lerni Typist is not installed"
         return
     }
-    foreach ($root in $candidateDirs) {
-        if (Test-Path $root) {
-            try { Stop-OwnTinyAsrServer $root | Out-Null }
-            catch { Write-Warn "Could not stop TinyASR Server" $_.Exception.Message; $leftovers += "TinyASR Server process" }
+    if ($officialHex) {
+        Write-Host "  Official Hex is also installed:" -ForegroundColor Cyan
+        Write-Host "    App folder  $($officialHex.Root)" -ForegroundColor Gray
+        if (Test-Path -LiteralPath $officialHex.Shortcut) { Write-Host "    Shortcut    $($officialHex.Shortcut)" -ForegroundColor Gray }
+        Write-Host "  Lerni Typist did not create it; it is kept unless you confirm removal." -ForegroundColor Gray
+    }
+    if ($hasLerni) {
+        Write-Host "  This removes Lerni Typist files, shortcuts, and TinyASR Server." -ForegroundColor Gray
+        $answer = ""
+        try { $answer = Read-Host "  Remove Lerni Typist? Type Y for yes or N for no - press Enter for no" } catch { }
+        if (-not ($answer -and $answer.Trim() -match '^(y|yes)$')) {
+            Write-Ok "Uninstall cancelled"
+            return
         }
     }
-    foreach ($lnk in $links) {
-        if (Test-Path $lnk) {
-            if ($lnk -eq "$startup\TinyASR Server.lnk" -and -not (Test-OldStartupShortcutOwned $lnk $candidateDirs)) {
-                Write-Warn "Old Startup shortcut left in place (not recognized as Lerni Typist)" $lnk
-                continue
+    $removeOfficialHex = $false
+    if ($officialHex) {
+        Write-Host ""
+        Write-Host "  Remove official Hex too?" -ForegroundColor Cyan
+        Write-Host "  This deletes its app folder, shortcuts, settings/backup, and related registry keys." -ForegroundColor Gray
+        $officialAnswer = ""
+        try { $officialAnswer = Read-Host "  Remove official Hex completely? Type Y for yes or N to keep - press Enter for no" } catch { }
+        $removeOfficialHex = [bool]($officialAnswer -and $officialAnswer.Trim() -match '^(y|yes)$')
+    }
+    if (-not $hasLerni -and -not $removeOfficialHex) {
+        Write-Ok "Lerni Typist is not installed"
+        if ($officialHex) { Write-Warn "Official Hex was kept" $officialHex.Root }
+        return
+    }
+    if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
+        throw "Hex is running. Quit Hex from the tray, then run uninstall again."
+    }
+    if ($hasLerni) {
+        foreach ($root in $candidateDirs) {
+            if (Test-Path $root) {
+                try { Stop-OwnTinyAsrServer $root | Out-Null }
+                catch { Write-Warn "Could not stop TinyASR Server" $_.Exception.Message; $leftovers += "TinyASR Server process" }
             }
+        }
+        foreach ($lnk in $links) {
+            if (Test-Path $lnk) {
+                if ($lnk -eq "$startup\TinyASR Server.lnk" -and -not (Test-OldStartupShortcutOwned $lnk $candidateDirs)) {
+                    Write-Warn "Old Startup shortcut left in place (not recognized as Lerni Typist)" $lnk
+                    continue
+                }
+                try {
+                    Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop
+                    Write-Ok "Removed shortcut" $lnk
+                } catch {
+                    Write-Warn "Could not remove shortcut" "$lnk - $($_.Exception.Message)"
+                    $leftovers += $lnk
+                }
+            }
+        }
+        $menuFolder = "$startMenu\Lerni Typist"
+        if (Test-Path $menuFolder) {
+            if (@(Get-ChildItem -LiteralPath $menuFolder -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                Remove-Item -LiteralPath $menuFolder -Force -ErrorAction SilentlyContinue
+            } else {
+                Write-Warn "Start Menu folder not empty; left in place" $menuFolder
+                $leftovers += $menuFolder
+            }
+        }
+        Clear-HexLerniSettings
+        $policyMarkers = @()
+        foreach ($root in $candidateDirs) {
+            $markerFile = Join-Path $root 'lerni-typist-policy.txt'
+            if (Test-Path $markerFile) {
+                try { $markerPath = (Get-Content -LiteralPath $markerFile -Raw).Trim(); if ($markerPath) { $policyMarkers += $markerPath } } catch { }
+            }
+        }
+        $policyMarkers = @($policyMarkers | Select-Object -Unique)
+        if (-not $removeOfficialHex) {
+            foreach ($regKey in $policyMarkers) {
+                if ($script:AllowedHexPolicyKeys -notcontains $regKey) {
+                    Write-Warn "Ignored unrecognized Hex policy marker" $regKey
+                    continue
+                }
+                if (-not (Test-Path $regKey)) { continue }
+                $val = $null
+                try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
+                if ($null -ne $val -and $val -eq 1) {
+                    try {
+                        Remove-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop
+                        Write-Ok "Removed Hex auto-update policy" $regKey
+                        Remove-EmptyRegistryKeyIfUnused $regKey
+                        Remove-EmptyRegistryKeyIfUnused (Split-Path $regKey -Parent)
+                    } catch {
+                        Write-Warn "Could not remove Hex auto-update policy" "$regKey - $($_.Exception.Message)"
+                        $leftovers += $regKey
+                    }
+                }
+            }
+            foreach ($regKey in $script:AllowedHexPolicyKeys) {
+                if ($policyMarkers -contains $regKey -or -not (Test-Path $regKey)) { continue }
+                $val = $null
+                try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
+                if ($null -ne $val -and $val -eq 1) {
+                    Write-Warn "Hex auto-update policy left unchanged (not created by Lerni Typist)" "$regKey\DisableUpdates = 1"
+                }
+            }
+        }
+        foreach ($dir in $candidateDirs) {
+            if (-not (Test-Path $dir)) { continue }
+            $safe = (Test-Path "$dir\tinyasr") -or (Test-Path "$dir\hex") -or (Test-Path "$dir\bin")
+            if (-not $safe) { Write-Warn "Skipped unrecognized folder" $dir; $leftovers += $dir; continue }
             try {
-                Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop
-                Write-Ok "Removed shortcut" $lnk
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+                Write-Ok "Removed install folder" $dir
             } catch {
-                Write-Warn "Could not remove shortcut" "$lnk - $($_.Exception.Message)"
-                $leftovers += $lnk
+                Write-Warn "Could not remove install folder" "$dir - $($_.Exception.Message)"
+                $leftovers += $dir
             }
         }
     }
-    $menuFolder = "$startMenu\Lerni Typist"
-    if (Test-Path $menuFolder) {
-        if (@(Get-ChildItem -LiteralPath $menuFolder -Force -ErrorAction SilentlyContinue).Count -eq 0) {
-            Remove-Item -LiteralPath $menuFolder -Force -ErrorAction SilentlyContinue
-        } else {
-            Write-Warn "Start Menu folder not empty; left in place" $menuFolder
-            $leftovers += $menuFolder
-        }
-    }
-    Clear-HexLerniSettings
-    $policyMarkers = @()
-    foreach ($root in $candidateDirs) {
-        $markerFile = Join-Path $root 'lerni-typist-policy.txt'
-        if (Test-Path $markerFile) {
-            try { $markerPath = (Get-Content -LiteralPath $markerFile -Raw).Trim(); if ($markerPath) { $policyMarkers += $markerPath } } catch { }
-        }
-    }
-    $policyMarkers = @($policyMarkers | Select-Object -Unique)
-    foreach ($regKey in $policyMarkers) {
-        if ($script:AllowedHexPolicyKeys -notcontains $regKey) {
-            Write-Warn "Ignored unrecognized Hex policy marker" $regKey
-            continue
-        }
-        if (-not (Test-Path $regKey)) { continue }
-        $val = $null
-        try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
-        if ($null -ne $val -and $val -eq 1) {
-            try {
-                Remove-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop
-                Write-Ok "Removed Hex auto-update policy" $regKey
-            } catch {
-                Write-Warn "Could not remove Hex auto-update policy" "$regKey - $($_.Exception.Message)"
-                $leftovers += $regKey
-            }
-        }
-    }
-    foreach ($regKey in $script:AllowedHexPolicyKeys) {
-        if ($policyMarkers -contains $regKey -or -not (Test-Path $regKey)) { continue }
-        $val = $null
-        try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
-        if ($null -ne $val -and $val -eq 1) {
-            Write-Warn "Hex auto-update policy left unchanged (not created by Lerni Typist)" "$regKey\DisableUpdates = 1"
-        }
-    }
-    foreach ($dir in $candidateDirs) {
-        if (-not (Test-Path $dir)) { continue }
-        $safe = (Test-Path "$dir\tinyasr") -or (Test-Path "$dir\hex") -or (Test-Path "$dir\bin")
-        if (-not $safe) { Write-Warn "Skipped unrecognized folder" $dir; $leftovers += $dir; continue }
-        try {
-            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
-            Write-Ok "Removed install folder" $dir
-        } catch {
-            Write-Warn "Could not remove install folder" "$dir - $($_.Exception.Message)"
-            $leftovers += $dir
-        }
+    if ($removeOfficialHex) {
+        $officialFailures = @(Remove-OfficialHexInstall -Root $officialHex.Root)
+        $leftovers += $officialFailures
+    } elseif ($officialHex) {
+        Write-Warn "Official Hex left installed" $officialHex.Root
     }
     $tempScript = Join-Path $env:TEMP 'lerni-typist.ps1'
     if (Test-Path $tempScript) { Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue }
     if ($leftovers.Count -eq 0) {
-        if (Test-Path -LiteralPath $script:InstallRootPointer) { Remove-Item -LiteralPath $script:InstallRootPointer -Force -ErrorAction SilentlyContinue }
-        Write-Ok "Lerni Typist uninstalled cleanly"
+        if ($hasLerni) {
+            if (Test-Path -LiteralPath $script:InstallRootPointer) { Remove-Item -LiteralPath $script:InstallRootPointer -Force -ErrorAction SilentlyContinue }
+            Write-Ok "Lerni Typist uninstalled cleanly"
+        }
     } else { Write-Warn "Uninstall finished with leftovers" ($leftovers -join '; ') }
 }
 
+function Show-MainMenu {
+    Write-Host ""
+    Write-Host "   What do you want to do?" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "     1  Install or update" -ForegroundColor Gray
+    Write-Host "     2  Check installation" -ForegroundColor Gray
+    Write-Host "     3  Clean uninstall" -ForegroundColor Gray
+    Write-Host "     4  Check TinyASR server status" -ForegroundColor Gray
+    Write-Host "     5  Stop TinyASR server" -ForegroundColor Gray
+    Write-Host ""
+}
+function Wait-ReturnOrExit {
+    $reply = ""
+    try { $reply = Read-Host "  Type 0 to go back to the main menu, or press Enter to exit" } catch { return $false }
+    return ("$reply".Trim() -eq "0")
+}
+function Invoke-CheckTinyAsrStatus {
+    Write-Host ""
+    Write-Host "  TinyASR server status" -ForegroundColor Cyan
+    Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
+    if (Test-TinyAsrHealthy) {
+        Write-Ok "TinyASR server is running" "http://127.0.0.1:8092/health"
+    } else {
+        Write-Detail "TinyASR server is not answering on port 8092" 2
+    }
+    $portPid = Get-Port8092OwnerPid
+    if ($portPid) {
+        $owner = Get-Process -Id $portPid -ErrorAction SilentlyContinue
+        $ownerName = if ($owner) { $owner.ProcessName } else { "unknown process" }
+        $ownerPath = ""
+        if ($owner) { try { $ownerPath = $owner.Path } catch { } }
+        Write-Detail "Port 8092 is used by $ownerName (PID $portPid)" 2
+        if ($ownerPath) { Write-Detail $ownerPath 4 }
+    } else {
+        Write-Detail "Port 8092 is free" 2
+    }
+    $procs = @(Get-Process -Name 'tinyasr-server' -ErrorAction SilentlyContinue)
+    if ($procs.Count -eq 0) {
+        Write-Detail "No tinyasr-server.exe process found" 2
+    } else {
+        foreach ($proc in $procs) {
+            $procPath = ""
+            try { $procPath = $proc.Path } catch { }
+            Write-Detail "tinyasr-server.exe running (PID $($proc.Id)) $procPath" 2
+        }
+    }
+}
+function Invoke-StopTinyAsrServer {
+    Write-Host ""
+    Write-Host "  Stop TinyASR server" -ForegroundColor Cyan
+    Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
+    $stopped = $false
+    $roots = @($InstallDir, "$env:LOCALAPPDATA\lerni-typist", "$env:LOCALAPPDATA\hex-tinyasr") | Select-Object -Unique
+    foreach ($root in $roots) {
+        if (-not (Test-Path $root)) { continue }
+        try {
+            if (Stop-OwnTinyAsrServer $root) { $stopped = $true }
+        } catch {
+            Write-Warn "Could not stop TinyASR Server" $_.Exception.Message
+        }
+    }
+    if ($stopped) {
+        Write-Ok "TinyASR server stopped"
+    } elseif (Test-TinyAsrHealthy) {
+        Write-Warn "TinyASR server is running from an unknown folder; not stopped" "Use Task Manager to stop tinyasr-server.exe"
+    } else {
+        Write-Ok "TinyASR server is not running"
+    }
+}
+
 # ──────────────────────────────────────────────
-# Main menu: install / check / clean uninstall
+# Main menu: install / check / uninstall / server status / stop server
 # ──────────────────────────────────────────────
 try { $InstallDir = [IO.Path]::GetFullPath($InstallDir) } catch { }
 if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
@@ -850,30 +1059,50 @@ if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
     if ($inferredDir -and (Test-Path $inferredDir)) { $InstallDir = $inferredDir }
 }
 Show-Banner
-Write-Host ""
-Write-Host "   What do you want to do?" -ForegroundColor Cyan
-Write-Host ""
-Write-Host "     1  Install or update" -ForegroundColor Gray
-Write-Host "     2  Check installation" -ForegroundColor Gray
-Write-Host "     3  Clean uninstall" -ForegroundColor Gray
-Write-Host ""
-$mode = $null
-for ($try = 0; $try -lt 3; $try++) {
-    $answer = ""
-    try { $answer = Read-Host "  Enter a number from the choices above (1, 2, or 3) - press Enter for 1" } catch { break }
-    $a = "$answer".Trim()
-    if (-not $a -or $a -eq "1") { $mode = "install"; break }
-    if ($a -eq "2") { $mode = "check"; break }
-    if ($a -eq "3") { $mode = "uninstall"; break }
-    Write-Host "  Please enter 1, 2 or 3." -ForegroundColor Yellow
-}
-if (-not $mode) {
-    Write-Host "  No valid choice entered. Exiting without changes." -ForegroundColor Yellow
-    exit 0
-}
-if ($mode -eq "check") { Invoke-CheckInstallation; exit 0 }
-if ($mode -eq "uninstall") { Invoke-Uninstall; exit 0 }
+while ($true) {
+    Show-MainMenu
+    $mode = $null
+    for ($try = 0; $try -lt 3; $try++) {
+        $answer = ""
+        try { $answer = Read-Host "  Enter a number from the choices above (1 to 5) - press Enter for 1" } catch { break }
+        $a = "$answer".Trim()
+        if (-not $a -or $a -eq "1") { $mode = "install"; break }
+        if ($a -eq "2") { $mode = "check"; break }
+        if ($a -eq "3") { $mode = "uninstall"; break }
+        if ($a -eq "4") { $mode = "server-status"; break }
+        if ($a -eq "5") { $mode = "stop-server"; break }
+        Write-Host "  Please enter 1, 2, 3, 4 or 5." -ForegroundColor Yellow
+    }
+    if (-not $mode) {
+        Write-Host "  No valid choice entered. Exiting without changes." -ForegroundColor Yellow
+        exit 0
+    }
+    if ($mode -eq "check") {
+        Invoke-CheckInstallation
+        if (Wait-ReturnOrExit) { continue }
+        exit 0
+    }
+    if ($mode -eq "uninstall") {
+        Invoke-Uninstall
+        if (Wait-ReturnOrExit) { continue }
+        exit 0
+    }
+    if ($mode -eq "server-status") {
+        Invoke-CheckTinyAsrStatus
+        if (Wait-ReturnOrExit) { continue }
+        exit 0
+    }
+    if ($mode -eq "stop-server") {
+        Invoke-StopTinyAsrServer
+        if (Wait-ReturnOrExit) { continue }
+        exit 0
+    }
 
+$script:StepNo = 0
+$script:WarnCount = 0
+$script:ServerWasRunning = $false
+$script:ServerRestarted = $false
+$script:RestartRoots = @()
 # ──────────────────────────────────────────────
 # 1. Pre-flight: Hex must be closed (it rewrites settings.json on exit)
 # ──────────────────────────────────────────────
@@ -1690,3 +1919,6 @@ Write-Host "  Install folder  $InstallDir" -ForegroundColor DarkGray
 Write-Host "  Hex settings    $settingsFile" -ForegroundColor DarkGray
 Write-Host ""
 Write-Host "  To update later: quit Hex, then run setup again. Your settings are kept." -ForegroundColor DarkGray
+    if (Wait-ReturnOrExit) { continue }
+    exit 0
+}
