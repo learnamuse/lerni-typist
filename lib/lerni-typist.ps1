@@ -121,6 +121,46 @@ function Test-VersionOlder {
     return $false
 }
 
+function Get-JsonPath {
+    param($Root, [string]$Path)
+    $node = $Root
+    foreach ($part in $Path.Split('.')) {
+        if ($null -eq $node) { return [pscustomobject]@{ Found = $false; Value = $null } }
+        $prop = $null
+        foreach ($p in $node.PSObject.Properties) { if ($p.Name -eq $part) { $prop = $p; break } }
+        if (-not $prop) { return [pscustomobject]@{ Found = $false; Value = $null } }
+        $node = $prop.Value
+    }
+    [pscustomobject]@{ Found = $true; Value = $node }
+}
+function Set-JsonPath {
+    param($Root, [string]$Path, $Value)
+    $parts = $Path.Split('.')
+    $node = $Root
+    for ($i = 0; $i -lt $parts.Length - 1; $i++) {
+        $name = $parts[$i]
+        $prop = $null
+        foreach ($p in $node.PSObject.Properties) { if ($p.Name -eq $name) { $prop = $p; break } }
+        if (-not $prop -or $prop.Value -isnot [System.Management.Automation.PSCustomObject]) {
+            $child = [pscustomobject]@{}
+            if ($prop) {
+                $node.$name = $child
+            } else {
+                $node | Add-Member -NotePropertyName $name -NotePropertyValue $child
+            }
+        }
+        $node = $node.$name
+    }
+    $leaf = $parts[-1]
+    $leafProp = $null
+    foreach ($p in $node.PSObject.Properties) { if ($p.Name -eq $leaf) { $leafProp = $p; break } }
+    if ($leafProp) {
+        $node.$leaf = $Value
+    } else {
+        $node | Add-Member -NotePropertyName $leaf -NotePropertyValue $Value
+    }
+}
+
 function Get-GitBlobSha {
     # GitHub's contents API sha = git blob SHA-1 over "blob <size>\0" + content.
     param([string]$Path)
@@ -252,30 +292,35 @@ function Download-File {
             if (Test-Path $partial) { Remove-Item $partial -Force -ErrorAction SilentlyContinue }
         }
     }
-    if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
-    Move-Item $partial $OutPath -Force
-
+    # Verify the download before replacing any existing working copy.
+    $verifyMessage = $null
     if ($ExpectedSha256) {
-        $actual = (Get-FileHash $OutPath -Algorithm SHA256).Hash.ToLower()
+        $actual = (Get-FileHash $partial -Algorithm SHA256).Hash.ToLower()
         if ($actual -ne $ExpectedSha256.ToLower()) {
-            Remove-Item $OutPath -Force
+            Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "SHA256 mismatch for $OutPath. Expected $ExpectedSha256, got $actual"
         }
-        Write-Ok "SHA256 verified: $OutPath"
+        $verifyMessage = "SHA256 verified: $OutPath"
     } elseif ($ExpectedGitSha1) {
-        $actual = Get-GitBlobSha $OutPath
+        $actual = Get-GitBlobSha $partial
         if ($actual -ne $ExpectedGitSha1.ToLower()) {
-            Remove-Item $OutPath -Force
+            Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "Content hash mismatch for $OutPath. Expected $ExpectedGitSha1, got $actual"
         }
-        Write-Ok "Content hash verified: $OutPath"
+        $verifyMessage = "Content hash verified: $OutPath"
     } elseif ($ExpectedSize -gt 0) {
-        $actual = (Get-Item $OutPath).Length
+        $actual = (Get-Item $partial).Length
         if ($actual -ne $ExpectedSize) {
-            Remove-Item $OutPath -Force
+            Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "Size mismatch for $OutPath. Expected $ExpectedSize, got $actual"
         }
-        Write-Ok "Size verified: $OutPath"
+        $verifyMessage = "Size verified: $OutPath"
+    }
+
+    if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
+    Move-Item $partial $OutPath -Force
+    if ($verifyMessage) {
+        Write-Ok $verifyMessage
     } else {
         Write-Warn "Downloaded but NOT verified (no checksum metadata): $OutPath"
     }
@@ -424,22 +469,29 @@ if (-not $foundHex -and -not $existingVer) {
     }
 }
 if ($foundHex) {
-    $relation = if (Test-VersionOlder $foundHex.Version $ver) { "Older" } else { "Different" }
-    $label = if ($foundHex.Source -eq 'Lerni Typist') { "Lerni Typist Hex" } else { "Hex install" }
-    Write-Host "  $relation ${label} found: $($foundHex.Version) at $(Split-Path $foundHex.Exe -Parent) (setup version: $ver, $sizeText)." -ForegroundColor Cyan
-    $answer = "d"
-    try {
-        $answer = Read-Host "  [K]eep $($foundHex.Version) / [D]ownload $ver ($sizeText) [D]"
-    } catch { }
-    if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
+    if ($foundHex.Version -eq $ver) {
         $useExistingHex = $true
         $hexExePath = $foundHex.Exe
         $hexCliPath = $foundHex.Cli
-        Write-Warn "Keeping Hex $($foundHex.Version); $ver not downloaded. Remote Dictation may be missing or outdated in the old version."
+        Write-Ok "Using existing Hex $ver at $(Split-Path $foundHex.Exe -Parent) (already matches setup version)"
     } else {
-        Write-Ok "Will download Hex $ver ($sizeText)"
-        if ($foundHex.Source -ne 'Lerni Typist') {
-            Write-Warn "Existing Hex $($foundHex.Version) stays installed; Lerni Typist will use its own portable copy in $InstallDir."
+        $relation = if (Test-VersionOlder $foundHex.Version $ver) { "Older" } else { "Different" }
+        $label = if ($foundHex.Source -eq 'Lerni Typist') { "Lerni Typist Hex" } else { "Hex install" }
+        Write-Host "  $relation ${label} found: $($foundHex.Version) at $(Split-Path $foundHex.Exe -Parent) (setup version: $ver, $sizeText)." -ForegroundColor Cyan
+        $answer = "d"
+        try {
+            $answer = Read-Host "  [K]eep $($foundHex.Version) / [D]ownload $ver ($sizeText) [D]"
+        } catch { }
+        if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
+            $useExistingHex = $true
+            $hexExePath = $foundHex.Exe
+            $hexCliPath = $foundHex.Cli
+            Write-Warn "Keeping Hex $($foundHex.Version); $ver not downloaded. Remote Dictation may be missing or outdated in the old version."
+        } else {
+            Write-Ok "Will download Hex $ver ($sizeText)"
+            if ($foundHex.Source -ne 'Lerni Typist') {
+                Write-Warn "Existing Hex $($foundHex.Version) stays installed; Lerni Typist will use its own portable copy in $InstallDir."
+            }
         }
     }
 }
@@ -696,6 +748,7 @@ $hexSettingsDir = "$env:APPDATA\hex"
 Ensure-Dir $hexSettingsDir
 $settingsFile = "$hexSettingsDir\settings.json"
 
+# Hex 2479 reads nested objects from settings.json; dotted keys are only CLI names.
 $settings = [ordered]@{
     "labs.remote_dictation"                   = $true
     "remote_transcription.backend"            = "custom"
@@ -704,21 +757,20 @@ $settings = [ordered]@{
     "remote_transcription.custom.protocol"    = "openai-transcriptions"
     "remote_transcription.custom.base_url"    = "http://127.0.0.1:8092/v1"
     "remote_transcription.custom.model_id"    = "tinyasr"
-    "transcription.language"                  = $langCode
 }
 
-$merged = [ordered]@{}
+$merged = [pscustomobject]@{}
 $changedSettings = @()
 if (Test-Path $settingsFile) {
     Copy-Item $settingsFile "$settingsFile.bak" -Force
     try {
         $existing = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($p in $existing.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        if ($null -eq $existing -or $existing -isnot [System.Management.Automation.PSCustomObject]) { throw "settings.json root is not a JSON object" }
+        $merged = $existing
         foreach ($k in $settings.Keys) {
-            $hasOld = $merged.Contains($k)
-            $oldValue = if ($hasOld) { $merged[$k] } else { $null }
-            $oldDisplay = if ($hasOld) { "'$oldValue'" } else { '<missing>' }
-            if (-not $hasOld -or "$oldValue" -ne "$($settings[$k])") {
+            $old = Get-JsonPath $merged $k
+            $oldDisplay = if ($old.Found) { "'$($old.Value)'" } else { '<missing>' }
+            if (-not $old.Found -or "$($old.Value)" -ne "$($settings[$k])") {
                 $changedSettings += "${k}: $oldDisplay -> '$($settings[$k])'"
             }
         }
@@ -729,23 +781,25 @@ if (Test-Path $settingsFile) {
             foreach ($change in $changedSettings) { Write-Host "    $change" -ForegroundColor Gray }
         }
     } catch {
+        $merged = [pscustomobject]@{}
         Write-Warn "Existing settings.json could not be parsed; starting fresh (backup at settings.json.bak)."
     }
 }
-foreach ($k in $settings.Keys) { $merged[$k] = $settings[$k] }
+foreach ($k in $settings.Keys) { Set-JsonPath $merged $k $settings[$k] }
 
-$json = $merged | ConvertTo-Json -Depth 10 -Compress
+$json = $merged | ConvertTo-Json -Depth 20 -Compress
 # WriteAllText = UTF-8 without BOM on every PowerShell version (5.1's Set-Content adds one).
 [IO.File]::WriteAllText($settingsFile, $json, [Text.UTF8Encoding]::new($false))
 
-# Verify: readable, no BOM, every key stuck.
+# Verify: readable, no BOM, every nested key stuck.
 $bytes = [IO.File]::ReadAllBytes($settingsFile)
 Assert-True (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) "settings.json has a UTF-8 BOM"
 $check = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($k in $settings.Keys) {
-    Assert-True ("$($check.$k)" -eq "$($settings[$k])") "settings key '$k' did not stick (got '$($check.$k)', want '$($settings[$k])')"
+    $got = Get-JsonPath $check $k
+    Assert-True ($got.Found -and "$($got.Value)" -eq "$($settings[$k])") "settings key '$k' did not stick (got '$($got.Value)', want '$($settings[$k])')"
 }
-Write-Ok "settings.json valid, no BOM; $($settings.Count) keys set (labs.remote_dictation, custom API, language $langCode)"
+Write-Ok "settings.json valid, no BOM; $($settings.Count) nested keys set (labs.remote_dictation, custom API to TinyASR)"
 
 # ──────────────────────────────────────────────
 # 8. Create Start Menu + Startup shortcuts
@@ -814,12 +868,14 @@ Write-Ok "Shortcuts verified: 2 in Start Menu, 1 in Startup (auto-start server a
 # ──────────────────────────────────────────────
 Start-Step "Hex auto-updates"
 $existingUpdatePolicy = $null
-foreach ($regKey in @("HKLM\SOFTWARE\Policies\Anomaly\Hex", "HKCU\SOFTWARE\Policies\Anomaly\Hex")) {
-    $existingQ = reg query $regKey /v DisableUpdates 2>$null
-    if ($LASTEXITCODE -eq 0 -and ($existingQ -match 'DisableUpdates\s+REG_DWORD\s+0x1')) {
-        $existingUpdatePolicy = $regKey
-        break
-    }
+foreach ($regKey in @("HKLM:\SOFTWARE\Policies\Anomaly\Hex", "HKCU:\SOFTWARE\Policies\Anomaly\Hex")) {
+    try {
+        $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates
+        if ($val -eq 1) {
+            $existingUpdatePolicy = $regKey
+            break
+        }
+    } catch { }
 }
 if ($existingUpdatePolicy) {
     Write-Ok "Hex auto-updates already disabled ($existingUpdatePolicy\DisableUpdates = 1)"
@@ -839,17 +895,18 @@ if ($existingUpdatePolicy) {
     } else {
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
-        $key = if ($isAdmin) { "HKLM\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU\SOFTWARE\Policies\Anomaly\Hex" }
+        $key = if ($isAdmin) { "HKLM:\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU:\SOFTWARE\Policies\Anomaly\Hex" }
         if (-not $isAdmin) {
             Write-Warn "Not elevated: HKCU\SOFTWARE\Policies is usually protected; run as Administrator to write HKLM."
         }
-        reg add $key /v DisableUpdates /t REG_DWORD /d 1 /f 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            $q = reg query $key /v DisableUpdates 2>$null
-            Assert-True ($LASTEXITCODE -eq 0 -and ($q -match 'DisableUpdates\s+REG_DWORD\s+0x1')) "DisableUpdates value not found in $key after write"
+        try {
+            if (-not (Test-Path -Path $key)) { New-Item -Path $key -Force -ErrorAction Stop | Out-Null }
+            New-ItemProperty -Path $key -Name DisableUpdates -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            $val = (Get-ItemProperty -Path $key -Name DisableUpdates -ErrorAction Stop).DisableUpdates
+            Assert-True ($val -eq 1) "DisableUpdates value not found in $key after write"
             Write-Ok "DisableUpdates = 1 ($key)"
-        } else {
-            Write-Warn "Could not write $key (access denied). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+        } catch {
+            Write-Warn "Could not write $key ($($_.Exception.Message)). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
         }
     }
 }
@@ -893,16 +950,20 @@ $wantHexVer = if ($useExistingHex) { $foundHex.Version } else { $ver }
 Assert-True ($finalHexVer -eq $wantHexVer) "Hex reports '$finalHexVer', expected '$wantHexVer'"
 Write-Ok "Hex $finalHexVer runs"
 $finalSettings = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
-Assert-True (
-    $finalSettings.'labs.remote_dictation' -eq $true -and
-    $finalSettings.'remote_transcription.backend' -eq 'custom' -and
-    $finalSettings.'remote_transcription.use_for.dictation' -eq $true -and
-    $finalSettings.'remote_transcription.custom.base_url' -eq 'http://127.0.0.1:8092/v1' -and
-    $finalSettings.'remote_transcription.custom.model_id' -eq 'tinyasr' -and
-    $finalSettings.'remote_transcription.custom.protocol' -eq 'openai-transcriptions' -and
-    $finalSettings.'transcription.language' -eq $langCode
-) "Hex settings do not route dictation to TinyASR"
-Write-Ok "Hex routes dictation to http://127.0.0.1:8092/v1 (model tinyasr, language $langCode)"
+$finalKeys = @(
+    @{ Path = 'labs.remote_dictation';                   Value = $true },
+    @{ Path = 'remote_transcription.backend';            Value = 'custom' },
+    @{ Path = 'remote_transcription.use_for.dictation';  Value = $true },
+    @{ Path = 'remote_transcription.custom.provider_id'; Value = '' },
+    @{ Path = 'remote_transcription.custom.protocol';    Value = 'openai-transcriptions' },
+    @{ Path = 'remote_transcription.custom.base_url';    Value = 'http://127.0.0.1:8092/v1' },
+    @{ Path = 'remote_transcription.custom.model_id';    Value = 'tinyasr' }
+)
+foreach ($s in $finalKeys) {
+    $got = Get-JsonPath $finalSettings $s.Path
+    Assert-True ($got.Found -and $got.Value -eq $s.Value) "Hex settings do not route dictation to TinyASR ($($s.Path) = '$($got.Value)')"
+}
+Write-Ok "Hex routes dictation to http://127.0.0.1:8092/v1 (model tinyasr); TinyASR language $langCode"
 $finalBat = Get-Content $batPath -Raw
 Assert-True (
     $finalBat -match 'PORT=8092' -and
