@@ -90,7 +90,7 @@ function Show-Banner {
     Write-Host "   local voice dictation  |  Hex + TinyASR backend" -ForegroundColor Gray
     Write-Host ""
     Write-Host "  Install folder  " -NoNewline -ForegroundColor DarkGray
-    Write-Host $InstallDir -ForegroundColor Gray
+    Write-Host $InstallDir -ForegroundColor DarkGray
     Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
 }
 function Start-Step {
@@ -100,8 +100,23 @@ function Start-Step {
     Write-Host "  [$($script:StepNo)/$($script:StepTotal)] $Title" -ForegroundColor Cyan
     Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
 }
-function Write-Ok   { param([string]$Msg) Write-Host "  [OK]  " -NoNewline -ForegroundColor Green; Write-Host $Msg }
-function Write-Warn { param([string]$Msg) $script:WarnCount++; Write-Host "  [!]   " -NoNewline -ForegroundColor Yellow; Write-Host $Msg -ForegroundColor Yellow }
+function Write-Ok {
+    param([string]$Msg, [string]$Detail = "")
+    Write-Host "  [OK]  " -NoNewline -ForegroundColor Green
+    Write-Host $Msg
+    if ($Detail) { Write-Host "        $Detail" -ForegroundColor DarkGray }
+}
+function Write-Warn {
+    param([string]$Msg, [string]$Detail = "")
+    $script:WarnCount++
+    Write-Host "  [!]   " -NoNewline -ForegroundColor Yellow
+    Write-Host $Msg -ForegroundColor Yellow
+    if ($Detail) { Write-Host "        $Detail" -ForegroundColor DarkGray }
+}
+function Write-Detail {
+    param([string]$Msg, [int]$Indent = 8)
+    Write-Host ((" " * $Indent) + $Msg) -ForegroundColor DarkGray
+}
 function Assert-True {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw "Verification failed: $Message" }
@@ -243,22 +258,22 @@ function Download-File {
     if (-not $SkipExistingCheck) {
         $existing = Get-ExistingFileState -Path $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize
         if ($existing.State -eq 'Current') {
-            Write-Ok "Exists, verified: $OutPath"
+            Write-Ok "Existing file verified" $OutPath
             return
         }
         if ($existing.State -eq 'Unverified') {
-            Write-Warn "Exists, NOT verified (no checksum metadata): $OutPath"
+            Write-Warn "Existing file is not verified (no checksum metadata)" $OutPath
             return
         }
         if ($existing.State -ne 'Missing') {
-            Write-Warn "Existing file failed check ($($existing.Detail)); downloading again: $OutPath"
+            Write-Warn "Existing file failed verification; downloading again" "$OutPath - $($existing.Detail)"
         }
     }
 
-    Write-Host "  .. Downloading: $Url" -ForegroundColor DarkGray
     $partial = "$OutPath.partial"
     if (Test-Path $partial) { Remove-Item $partial -Force }
     $fileName = Split-Path $OutPath -Leaf
+    Write-Detail "Downloading $fileName" 2
     $wc = [System.Net.WebClient]::new()
     $in = $null; $out = $null; $completed = $false
     try {
@@ -300,29 +315,29 @@ function Download-File {
             Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "SHA256 mismatch for $OutPath. Expected $ExpectedSha256, got $actual"
         }
-        $verifyMessage = "SHA256 verified: $OutPath"
+        $verifyMessage = "SHA-256 verified"
     } elseif ($ExpectedGitSha1) {
         $actual = Get-GitBlobSha $partial
         if ($actual -ne $ExpectedGitSha1.ToLower()) {
             Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "Content hash mismatch for $OutPath. Expected $ExpectedGitSha1, got $actual"
         }
-        $verifyMessage = "Content hash verified: $OutPath"
+        $verifyMessage = "Content verified"
     } elseif ($ExpectedSize -gt 0) {
         $actual = (Get-Item $partial).Length
         if ($actual -ne $ExpectedSize) {
             Remove-Item $partial -Force -ErrorAction SilentlyContinue
             throw "Size mismatch for $OutPath. Expected $ExpectedSize, got $actual"
         }
-        $verifyMessage = "Size verified: $OutPath"
+        $verifyMessage = "Size verified"
     }
 
     if (Test-Path $OutPath) { Remove-Item $OutPath -Force }
     Move-Item $partial $OutPath -Force
     if ($verifyMessage) {
-        Write-Ok $verifyMessage
+        Write-Ok $verifyMessage $OutPath
     } else {
-        Write-Warn "Downloaded but NOT verified (no checksum metadata): $OutPath"
+        Write-Warn "Downloaded but not verified (no checksum metadata)" $OutPath
     }
 }
 
@@ -344,29 +359,29 @@ function Resolve-ExistingOrDownload {
         return $false
     }
     if ($state.State -eq 'Current') {
-        $verText = if ($CurrentVersion) { " ($CurrentVersion)" } else { "" }
-        Write-Ok "$Label already current$verText, verified: $OutPath"
+        Write-Ok "$Label is already up to date" $(if ($CurrentVersion) { "$OutPath - $CurrentVersion" } else { $OutPath })
         return $true
     }
     if ($state.State -eq 'Unverified') {
-        Write-Warn "$Label exists, NOT verified (no checksum metadata): $OutPath"
+        Write-Warn "$Label exists but is not verified (no checksum metadata)" $OutPath
         return $true
     }
     $haveBytes = [long](Get-Item $OutPath).Length
     if ($haveBytes -le 0) {
-        Write-Warn "Existing $Label is empty; downloading again: $OutPath"
+        Write-Warn "Existing $Label is empty; downloading again" $OutPath
         Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize -SkipExistingCheck
         return $false
     }
     $sizeText = if ($ExpectedSize -gt 0) { "download $('{0:N1}' -f ($ExpectedSize / 1MB)) MB" } else { "size unknown" }
-    $currentText = if ($CurrentVersion) { "current $CurrentVersion; " } else { "" }
-    Write-Host "  Existing $Label found: $OutPath ($('{0:N1}' -f ($haveBytes / 1MB)) MB on disk; $currentText$sizeText)." -ForegroundColor Cyan
+    $currentText = if ($CurrentVersion) { "current version $CurrentVersion; " } else { "" }
+    Write-Host "  Existing $Label found." -ForegroundColor Cyan
+    Write-Detail "$OutPath ($('{0:N1}' -f ($haveBytes / 1MB)) MB on disk; $currentText$sizeText)" 4
     $answer = "d"
     try {
-        $answer = Read-Host "  [K]eep existing $Label / [D]ownload new ($sizeText) [D]"
+        $answer = Read-Host "  [K]eep existing / [D]ownload new ($sizeText) [D]"
     } catch { }
     if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
-        Write-Warn "Keeping existing $Label at $OutPath; new copy not downloaded."
+        Write-Warn "Keeping existing $Label; new copy not downloaded" $OutPath
         return $true
     }
     Write-Ok "Will download $Label ($sizeText)"
@@ -380,7 +395,7 @@ function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Ite
 # 1. Pre-flight: Hex must be closed (it rewrites settings.json on exit)
 # ──────────────────────────────────────────────
 Show-Banner
-Start-Step "Pre-flight: Hex closed, folders ready"
+Start-Step "Getting ready"
 if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
     throw "Hex is running. Quit Hex from the tray, then re-run this script."
 }
@@ -392,16 +407,16 @@ Ensure-Dir "$InstallDir\tinyasr\models"
 foreach ($d in @($InstallDir, "$InstallDir\hex", "$InstallDir\tinyasr\models")) {
     Assert-True (Test-Path $d) "Folder missing: $d"
 }
-Write-Ok "Folders ready under $InstallDir"
+Write-Ok "Install folders ready" $InstallDir
 $oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
 if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
-    Write-Warn "Old Lerni Typist folder found at $oldInstall (not used any more; safe to delete)."
+    Write-Warn "Old Lerni Typist folder found (no longer used; safe to delete)" $oldInstall
 }
 
 # ──────────────────────────────────────────────
 # 2. Fetch Hex manifest (for current URLs + hashes)
 # ──────────────────────────────────────────────
-Start-Step "Resolve Hex $HexChannel manifest"
+Start-Step "Check the latest Hex app"
 $manifestUrl = "https://anoma.ly/release/hex/desktop/$HexChannel.json"
 $manifest = Invoke-RestMethod -Uri $manifestUrl -TimeoutSec 30
 $ver = $manifest.release.version
@@ -425,7 +440,7 @@ $hexCliUrl = [Uri]::new($manifestBase, $winCli.url).AbsoluteUri
 $hexCliSha = $winCli.sha256
 Assert-True ($hexExeUrl -match '^https://' -and $hexExeUrl -ne $manifestUrl) "Hex exe URL did not resolve: $hexExeUrl"
 Assert-True ($hexCliUrl -match '^https://' -and $hexCliUrl -ne $manifestUrl) "Hex cli URL did not resolve: $hexCliUrl"
-Write-Ok "Hex $ver ($HexChannel): windows-x64 + cli targets, SHA-256 present"
+Write-Ok "Hex download info ready" "Hex $ver ($HexChannel) - Windows x64 + command-line, checksums present"
 
 # Existing Hex: Lerni Typist copy first, else the official direct install (%APPDATA%\hex).
 $hexDownloadBytes = 0L
@@ -440,11 +455,11 @@ $existingVer = $null
 if (Test-Path $hexCliPath) {
     try { $existingVer = (& $hexCliPath --version 2>$null) -split '\s+' | Select-Object -Last 1 } catch { }
     if ($existingVer -eq $ver) {
-        Write-Ok "Lerni Typist Hex already at $ver"
+        Write-Ok "Lerni Typist Hex is already up to date" "Version $ver"
     } elseif ($existingVer) {
         $foundHex = [pscustomobject]@{ Source = 'Lerni Typist'; Version = $existingVer; Exe = $hexExePath; Cli = $hexCliPath }
     } else {
-        Write-Warn "Existing files in $InstallDir look unusable; they will be re-downloaded."
+        Write-Warn "Existing Hex files look unusable; they will be downloaded again" $InstallDir
     }
 }
 if (-not $foundHex -and -not $existingVer) {
@@ -473,24 +488,26 @@ if ($foundHex) {
         $useExistingHex = $true
         $hexExePath = $foundHex.Exe
         $hexCliPath = $foundHex.Cli
-        Write-Ok "Using existing Hex $ver at $(Split-Path $foundHex.Exe -Parent) (already matches setup version)"
+        Write-Ok "Using existing Hex (already matches setup version)" "$ver at $(Split-Path $foundHex.Exe -Parent)"
     } else {
         $relation = if (Test-VersionOlder $foundHex.Version $ver) { "Older" } else { "Different" }
         $label = if ($foundHex.Source -eq 'Lerni Typist') { "Lerni Typist Hex" } else { "Hex install" }
-        Write-Host "  $relation ${label} found: $($foundHex.Version) at $(Split-Path $foundHex.Exe -Parent) (setup version: $ver, $sizeText)." -ForegroundColor Cyan
+        Write-Host "  $relation $label found." -ForegroundColor Cyan
+        Write-Detail "Installed: $($foundHex.Version) at $(Split-Path $foundHex.Exe -Parent)" 4
+        Write-Detail "Setup version: $ver | $sizeText" 4
         $answer = "d"
         try {
-            $answer = Read-Host "  [K]eep $($foundHex.Version) / [D]ownload $ver ($sizeText) [D]"
+            $answer = Read-Host "  [K]eep existing / [D]ownload new ($sizeText) [D]"
         } catch { }
         if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
             $useExistingHex = $true
             $hexExePath = $foundHex.Exe
             $hexCliPath = $foundHex.Cli
-            Write-Warn "Keeping Hex $($foundHex.Version); $ver not downloaded. Remote Dictation may be missing or outdated in the old version."
+            Write-Warn "Keeping existing Hex; new version not downloaded. Remote Dictation may be missing or outdated in the old version." "Version $($foundHex.Version) kept"
         } else {
-            Write-Ok "Will download Hex $ver ($sizeText)"
+            Write-Ok "Will download Hex" "$ver | $sizeText"
             if ($foundHex.Source -ne 'Lerni Typist') {
-                Write-Warn "Existing Hex $($foundHex.Version) stays installed; Lerni Typist will use its own portable copy in $InstallDir."
+                Write-Warn "Existing Hex stays installed; Lerni Typist will use its own copy" "Old Hex: $($foundHex.Version) | New copy: $InstallDir"
             }
         }
     }
@@ -508,9 +525,9 @@ foreach ($root in $uninstallRoots) {
         $where = if ($app.InstallLocation) { " at $($app.InstallLocation)" } else { "" }
         $installedVer = if ($app.DisplayVersion) { $app.DisplayVersion } else { "unknown version" }
         if ($app.DisplayVersion -eq $ver) {
-            Write-Ok "Installed Hex matches $ver ($($app.DisplayName)$where)"
+            Write-Ok "Installed Hex matches setup version" "$($app.DisplayName) $installedVer$where"
         } else {
-            Write-Warn "Other Hex install found: $($app.DisplayName) $installedVer$where. Lerni Typist uses its own portable Hex $ver - start it from the 'Hex Dictation' shortcut, or uninstall the old Hex to avoid confusion."
+            Write-Warn "Other Hex install found. Lerni Typist uses its own copy - start it from the 'Hex Dictation' shortcut, or uninstall the old Hex to avoid confusion." "$($app.DisplayName) $installedVer$where"
         }
     }
 }
@@ -519,16 +536,16 @@ foreach ($root in $uninstallRoots) {
 # 3. Hex portable + CLI: keep the old copy or download the manifest version
 # ──────────────────────────────────────────────
 if ($useExistingHex) {
-    Start-Step "Keep existing Hex $($foundHex.Version)"
+    Start-Step "Use existing Hex"
     Assert-True ((Test-Path $hexExePath) -and (Test-Path $hexCliPath)) "Existing Hex files missing"
     # Probe with hex.com (the console entry point) — hex.exe is GUI-only.
     $rawVersion = & $hexCliPath --version 2>$null
     Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start (exit $LASTEXITCODE)"
     $reported = ($rawVersion -split '\s+' | Select-Object -Last 1)
     Assert-True ($reported -eq $foundHex.Version) "existing Hex reports '$reported', expected '$($foundHex.Version)'"
-    Write-Ok "Using existing Hex $reported at $(Split-Path $hexExePath -Parent) (download of $ver skipped)"
+    Write-Ok "Existing Hex ready (download skipped)" "$reported at $(Split-Path $hexExePath -Parent)"
 } else {
-    Start-Step "Download Hex $ver ($sizeText)"
+    Start-Step "Download Hex"
     # hex.com must sit next to hex.exe: it looks for sibling hex.exe and refuses to run otherwise.
     Download-File $hexExeUrl $hexExePath $hexExeSha
     Download-File $hexCliUrl $hexCliPath $hexCliSha
@@ -539,13 +556,13 @@ if ($useExistingHex) {
     Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start (exit $LASTEXITCODE)"
     $reported = ($rawVersion -split '\s+' | Select-Object -Last 1)
     Assert-True ($reported -eq $ver) "downloaded Hex reports '$reported', expected '$ver'"
-    Write-Ok "Hex $reported runs"
+    Write-Ok "Hex is ready" "Version $reported"
 }
 
 # ──────────────────────────────────────────────
 # 4. Download TinyASR server + VAD (same files for every language)
 # ──────────────────────────────────────────────
-Start-Step "Download TinyASR server"
+Start-Step "Download TinyASR speech server"
 $ghHeaders = @{ 'User-Agent' = 'lerni-typist-setup' }
 
 # Server: latest release asset + its sha256/size from the GitHub API.
@@ -556,7 +573,7 @@ try {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/tikhomirov/tinyasr-server/releases/latest" -Headers $ghHeaders -TimeoutSec 30
     $serverAsset = $release.assets | Where-Object { $_.name -eq 'tinyasr-server-windows-x86_64.exe' } | Select-Object -First 1
 } catch {
-    Write-Warn "Could not read TinyASR server release metadata: $($_.Exception.Message)"
+    Write-Warn "Could not read TinyASR server release info; using fallback download" $_.Exception.Message
 }
 $serverUrl = if ($serverAsset) { $serverAsset.browser_download_url } else { "https://github.com/tikhomirov/tinyasr-server/releases/latest/download/tinyasr-server-windows-x86_64.exe" }
 $serverSha = if ($serverAsset -and $serverAsset.digest -like 'sha256:*') { $serverAsset.digest.Substring(7) } else { "" }
@@ -571,7 +588,7 @@ try {
     $listing = Invoke-RestMethod -Uri "https://api.github.com/repos/dkaraush/tinyasr/contents/models" -Headers $ghHeaders -TimeoutSec 30
     foreach ($f in $listing) { $modelInfo[$f.name] = $f }
 } catch {
-    Write-Warn "Could not read TinyASR model metadata: $($_.Exception.Message)"
+    Write-Warn "Could not read TinyASR model info; downloads will not be checksum-verified" $_.Exception.Message
 }
 $modelBase = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models"
 $vadPath = "$InstallDir\tinyasr\models\silero_vad.onnx.gz"
@@ -582,12 +599,12 @@ $vadKept = Resolve-ExistingOrDownload -Label "Silero VAD" -OutPath $vadPath -Url
 foreach ($f in @($tinyasrServerPath, $vadPath)) {
     Assert-True ((Test-Path $f) -and (Get-Item $f).Length -gt 0) "Missing or empty: $f"
 }
-Write-Ok "Server + Silero VAD ready (same for all languages)"
+Write-Ok "TinyASR server and Silero VAD ready" "Same files for every language"
 
 # ──────────────────────────────────────────────
 # 5. Choose dictation language, download that model pack
 # ──────────────────────────────────────────────
-Start-Step "Choose dictation language + download model"
+Start-Step "Choose your dictation language"
 # One TinyASR model pack covers one or more languages; language code is also sent by Hex
 # as the request `language` and set as TINYASR_LANG in the launcher.
 $languagePacks = @{
@@ -686,23 +703,23 @@ for ($try = 0; $try -lt 3; $try++) {
 }
 $langName = $languagePacks[$langCode][0]
 $langPack = $languagePacks[$langCode][1]
-Write-Ok "Language: $langName ($langCode) -> model pack $langPack"
+Write-Ok "Language selected: $langName ($langCode)" "Voice model: $langPack"
 $modelPackPath = "$InstallDir\tinyasr\models\$langPack"
 $info = $modelInfo[$langPack]
 $modelSha = if ($info) { $info.sha } else { "" }
 $modelSize = if ($info) { [long]$info.size } else { 0 }
-$modelKept = Resolve-ExistingOrDownload -Label "$langName model pack ($langPack)" -OutPath $modelPackPath -Url "$modelBase/$langPack" -ExpectedGitSha1 $modelSha -ExpectedSize $modelSize
+$modelKept = Resolve-ExistingOrDownload -Label "$langName voice model" -OutPath $modelPackPath -Url "$modelBase/$langPack" -ExpectedGitSha1 $modelSha -ExpectedSize $modelSize
 Assert-True ((Test-Path $modelPackPath) -and (Get-Item $modelPackPath).Length -gt 0) "Missing or empty model pack: $langPack"
 $otherPacks = @(Get-ChildItem "$InstallDir\tinyasr\models" -Filter '*.tzf.gz' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $langPack })
 if ($otherPacks.Count -gt 0) {
-    Write-Warn "Other model pack(s) installed but unused for $langName (safe to delete): $(($otherPacks | ForEach-Object { $_.Name }) -join ', ')"
+    Write-Warn "Other language voice models are installed but unused (safe to delete)" (($otherPacks | ForEach-Object { $_.Name }) -join ', ')
 }
-Write-Ok "$langName model ready ($langPack)"
+Write-Ok "$langName voice model ready" "Pack: $langPack"
 
 # ──────────────────────────────────────────────
 # 6. Write TinyASR server launcher (.bat)
 # ──────────────────────────────────────────────
-Start-Step "Write TinyASR launcher script"
+Start-Step "Set up TinyASR launcher"
 $serverBat = @"
 @echo off
 set TINYASR_MODEL_DIR=%~dp0models
@@ -719,12 +736,12 @@ if (Test-Path $batPath) {
     $oldBatText = ("$oldBat" -replace "`r`n", "`n").Trim()
     if ($oldBatText -eq $newBatText) {
         $launcherUpdated = $false
-        Write-Ok "Existing start-server.bat already current (pack $langPack, language $langCode)"
+        Write-Ok "TinyASR launcher is already up to date" "Pack $langPack | Language $langCode"
     } else {
         $oldLang = [regex]::Match($oldBatText, '(?m)^set TINYASR_LANG=([^\r\n]+)').Groups[1].Value
         $oldPack = [regex]::Match($oldBatText, '(?m)^set TINYASR_ASR_FILE=([^\r\n]+)').Groups[1].Value
         $oldPort = [regex]::Match($oldBatText, '(?m)^set PORT=([^\r\n]+)').Groups[1].Value
-        Write-Warn "Older/different TinyASR launcher found (pack=[$oldPack], language=[$oldLang], port=[$oldPort]); updating to pack=$langPack, language=$langCode (backup: start-server.bat.bak)"
+        Write-Warn "Older TinyASR launcher found; backing it up and updating" "Old: pack $oldPack, language $oldLang, port $oldPort | New: pack $langPack, language $langCode | Backup: start-server.bat.bak"
         Copy-Item $batPath "$batPath.bak" -Force
     }
 }
@@ -738,12 +755,12 @@ Assert-True (
     $batText -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
     $batText -match "TINYASR_LANG=$langCode"
 ) "start-server.bat content wrong"
-if ($launcherUpdated) { Write-Ok "start-server.bat ready (pack $langPack, language $langCode)" }
+if ($launcherUpdated) { Write-Ok "TinyASR launcher ready" "Pack $langPack | Language $langCode" }
 
 # ──────────────────────────────────────────────
 # 7. Write Hex settings (Remote Dictation → TinyASR)
 # ──────────────────────────────────────────────
-Start-Step "Configure Hex: route dictation to TinyASR"
+Start-Step "Connect Hex to TinyASR"
 $hexSettingsDir = "$env:APPDATA\hex"
 Ensure-Dir $hexSettingsDir
 $settingsFile = "$hexSettingsDir\settings.json"
@@ -775,14 +792,15 @@ if (Test-Path $settingsFile) {
             }
         }
         if ($changedSettings.Count -eq 0) {
-            Write-Ok "Existing settings.json already has all Lerni Typist keys (other settings preserved; backup: settings.json.bak)"
+            Write-Ok "Existing Hex settings already have Lerni Typist options (other settings kept)" "Backup: $settingsFile.bak"
         } else {
-            Write-Host "  Existing settings.json differs; updating $($changedSettings.Count) Lerni Typist key(s) (backup: settings.json.bak):" -ForegroundColor Cyan
-            foreach ($change in $changedSettings) { Write-Host "    $change" -ForegroundColor Gray }
+            Write-Host "  Updating Lerni Typist settings in Hex:" -ForegroundColor Cyan
+            Write-Detail "Backup: $settingsFile.bak" 4
+            foreach ($change in $changedSettings) { Write-Host "    $change" -ForegroundColor DarkGray }
         }
     } catch {
         $merged = [pscustomobject]@{}
-        Write-Warn "Existing settings.json could not be parsed; starting fresh (backup at settings.json.bak)."
+        Write-Warn "Existing Hex settings could not be parsed; starting fresh" "Backup: $settingsFile.bak"
     }
 }
 foreach ($k in $settings.Keys) { Set-JsonPath $merged $k $settings[$k] }
@@ -799,12 +817,12 @@ foreach ($k in $settings.Keys) {
     $got = Get-JsonPath $check $k
     Assert-True ($got.Found -and "$($got.Value)" -eq "$($settings[$k])") "settings key '$k' did not stick (got '$($got.Value)', want '$($settings[$k])')"
 }
-Write-Ok "settings.json valid, no BOM; $($settings.Count) nested keys set (labs.remote_dictation, custom API to TinyASR)"
+Write-Ok "Hex settings saved" "$settingsFile - valid JSON, no BOM, $($settings.Count) keys set"
 
 # ──────────────────────────────────────────────
 # 8. Create Start Menu + Startup shortcuts
 # ──────────────────────────────────────────────
-Start-Step "Create Start Menu + Startup shortcuts"
+Start-Step "Create Start Menu shortcuts"
 $shell = New-Object -ComObject WScript.Shell
 $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $startup = "$startMenu\Startup"
@@ -841,9 +859,9 @@ foreach ($def in $shortcutDefs) {
     if (Test-Path $def.Path) {
         $oldSc = $shell.CreateShortcut($def.Path)
         if ($oldSc.TargetPath -ne $def.Target -or "$($oldSc.Arguments)" -ne $def.Arguments -or $oldSc.WorkingDirectory -ne $def.WorkingDirectory -or $oldSc.WindowStyle -ne $def.WindowStyle) {
-            Write-Warn "Older/different shortcut found: $($def.Path) -> '$($oldSc.TargetPath) $($oldSc.Arguments)' (expected '$($def.Target) $($def.Arguments)'); updating"
+            Write-Warn "Older shortcut found; updating: $(Split-Path $def.Path -Leaf)" "$($def.Path) -> '$($oldSc.TargetPath) $($oldSc.Arguments)' (expected '$($def.Target) $($def.Arguments)')"
         } else {
-            Write-Ok "Shortcut already current: $(Split-Path $def.Path -Leaf)"
+            Write-Ok "Shortcut already up to date" $def.Path
         }
     }
     $sc = $shell.CreateShortcut($def.Path)
@@ -861,7 +879,7 @@ foreach ($def in $shortcutDefs) {
     Assert-True ([bool]$saved.TargetPath -and (Test-Path $saved.TargetPath)) "Shortcut target missing for $($def.Path) -> '$($saved.TargetPath)'"
     Assert-True ($saved.WindowStyle -eq $def.WindowStyle) "Shortcut window style wrong for $($def.Path)"
 }
-Write-Ok "Shortcuts verified: 2 in Start Menu, 1 in Startup (auto-start server at login)"
+Write-Ok "Start Menu and Startup shortcuts ready" "Auto-start TinyASR server at login"
 
 # ──────────────────────────────────────────────
 # 9. Optional: disable Hex auto-updates (prompts unless -DisableUpdates)
@@ -878,7 +896,7 @@ foreach ($regKey in @("HKLM:\SOFTWARE\Policies\Anomaly\Hex", "HKCU:\SOFTWARE\Pol
     } catch { }
 }
 if ($existingUpdatePolicy) {
-    Write-Ok "Hex auto-updates already disabled ($existingUpdatePolicy\DisableUpdates = 1)"
+    Write-Ok "Hex auto-updates are already disabled" "$existingUpdatePolicy\DisableUpdates = 1"
 } else {
     $doDisable = $DisableUpdates.IsPresent
     if (-not $doDisable) {
@@ -891,22 +909,22 @@ if ($existingUpdatePolicy) {
         }
     }
     if (-not $doDisable) {
-        Write-Ok "Auto-updates left enabled (re-run with -DisableUpdates to turn them off)"
+        Write-Ok "Hex auto-updates left enabled" "Re-run with -DisableUpdates to turn them off"
     } else {
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
         $key = if ($isAdmin) { "HKLM:\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU:\SOFTWARE\Policies\Anomaly\Hex" }
         if (-not $isAdmin) {
-            Write-Warn "Not elevated: HKCU\SOFTWARE\Policies is usually protected; run as Administrator to write HKLM."
+            Write-Warn "Not running as Administrator; the system-wide update policy may not be writable" "HKCU\SOFTWARE\Policies is usually protected; run setup as Administrator to write HKLM."
         }
         try {
             if (-not (Test-Path -Path $key)) { New-Item -Path $key -Force -ErrorAction Stop | Out-Null }
             New-ItemProperty -Path $key -Name DisableUpdates -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
             $val = (Get-ItemProperty -Path $key -Name DisableUpdates -ErrorAction Stop).DisableUpdates
             Assert-True ($val -eq 1) "DisableUpdates value not found in $key after write"
-            Write-Ok "DisableUpdates = 1 ($key)"
+            Write-Ok "Hex auto-updates disabled" $key
         } catch {
-            Write-Warn "Could not write $key ($($_.Exception.Message)). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+            Write-Warn "Could not disable auto-updates" "$key - $($_.Exception.Message). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
         }
     }
 }
@@ -914,7 +932,7 @@ if ($existingUpdatePolicy) {
 # ──────────────────────────────────────────────
 # 10. Final verification
 # ──────────────────────────────────────────────
-Start-Step "Final verification"
+Start-Step "Final check"
 $expectedFiles = @(
     $hexExePath,
     $hexCliPath,
@@ -941,14 +959,14 @@ if (-not $vadKept -and $vadSha) {
 if (-not $modelKept -and $modelSha) {
     Assert-True ((Get-ExistingFileState -Path $modelPackPath -ExpectedGitSha1 $modelSha).State -eq 'Current') "Model pack failed final checksum check"
 }
-Write-Ok "All $($expectedFiles.Count) required files present; checksums verified"
+Write-Ok "Install files present and verified" "$($expectedFiles.Count) required files; checksums verified"
 
 $finalHexRaw = & $hexCliPath --version 2>$null
 Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start at final check (exit $LASTEXITCODE)"
 $finalHexVer = ($finalHexRaw -split '\s+' | Select-Object -Last 1)
 $wantHexVer = if ($useExistingHex) { $foundHex.Version } else { $ver }
 Assert-True ($finalHexVer -eq $wantHexVer) "Hex reports '$finalHexVer', expected '$wantHexVer'"
-Write-Ok "Hex $finalHexVer runs"
+Write-Ok "Hex launches correctly" "Version $finalHexVer"
 $finalSettings = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $finalKeys = @(
     @{ Path = 'labs.remote_dictation';                   Value = $true },
@@ -963,14 +981,14 @@ foreach ($s in $finalKeys) {
     $got = Get-JsonPath $finalSettings $s.Path
     Assert-True ($got.Found -and $got.Value -eq $s.Value) "Hex settings do not route dictation to TinyASR ($($s.Path) = '$($got.Value)')"
 }
-Write-Ok "Hex routes dictation to http://127.0.0.1:8092/v1 (model tinyasr); TinyASR language $langCode"
+Write-Ok "Hex is connected to TinyASR" "http://127.0.0.1:8092/v1 | model tinyasr | language $langCode"
 $finalBat = Get-Content $batPath -Raw
 Assert-True (
     $finalBat -match 'PORT=8092' -and
     $finalBat -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
     $finalBat -match "TINYASR_LANG=$langCode"
 ) "start-server.bat does not match selected language/pack"
-Write-Ok "TinyASR launcher targets $langPack / $langCode on port 8092"
+Write-Ok "TinyASR launcher is ready" "$langPack / $langCode on port 8092"
 foreach ($def in $shortcutDefs) {
     Assert-True (Test-Path $def.Path) "Shortcut missing at final check: $($def.Path)"
     $saved = $shell.CreateShortcut($def.Path)
@@ -990,12 +1008,11 @@ Write-Host ("  |" + (" " + $boxTitle).PadRight($inner) + "|") -ForegroundColor G
 Write-Host ("  +" + ("-" * $inner) + "+") -ForegroundColor Green
 Write-Host ""
 Write-Host "  How to use" -ForegroundColor Yellow
-Write-Host "    1. TinyASR Server starts automatically at login" -ForegroundColor Gray
-Write-Host "       (or run 'TinyASR Server' from the Start Menu now)" -ForegroundColor DarkGray
+Write-Host "    1. Run 'TinyASR Server' from the Start Menu now (it also starts at login)" -ForegroundColor Gray
 Write-Host "    2. Run 'Hex Dictation' from the Start Menu" -ForegroundColor Gray
-Write-Host "    3. Hold left Alt, speak, release -> text pastes at cursor" -ForegroundColor Gray
+Write-Host "    3. Hold left Alt, speak, release -> text pastes at your cursor" -ForegroundColor Gray
 Write-Host ""
-Write-Host "  Files installed to: $InstallDir" -ForegroundColor DarkGray
-Write-Host "  Hex settings:       $settingsFile" -ForegroundColor DarkGray
+Write-Host "  Install folder  $InstallDir" -ForegroundColor DarkGray
+Write-Host "  Hex settings    $settingsFile" -ForegroundColor DarkGray
 Write-Host ""
-Write-Host "  To update later: quit Hex, re-run this script (keeps settings, backs up to settings.json.bak)." -ForegroundColor DarkGray
+Write-Host "  To update later: quit Hex, then run setup again. Your settings are kept." -ForegroundColor DarkGray
