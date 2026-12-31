@@ -6,7 +6,12 @@ Local voice dictation for Windows. Hold `Alt`, speak, release — text pastes at
 
 1. Download [`SETUP.bat`](https://raw.githubusercontent.com/learnamuse/lerni-typist/main/SETUP.bat) (right-click → Save link as).
 2. Double-click it. If Windows SmartScreen warns, click **More info → Run anyway**.
-3. Watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
+3. Choose **1 Install or update**, **2 Check installation**, or **3 Clean uninstall**.
+4. For install: watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
+
+**Check installation** shows what is present, what is missing or misconfigured, whether server is running, and whether startup is automatic or manual. It changes nothing.
+
+**Clean uninstall** removes Lerni Typist files, Start Menu/Startup shortcuts, background process, launcher log/backups, temp setup copy, Lerni Typist Hex setting keys, and the Hex auto-update policy if Lerni Typist created it. Official Hex and non-Lerni settings are preserved; `settings.json.bak` is restored when present.
 
 The launcher runs `lib/lerni-typist.ps1` next to it, or downloads that script from this repo if you saved only `SETUP.bat`.
 
