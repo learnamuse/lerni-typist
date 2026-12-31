@@ -4,20 +4,20 @@ Local voice dictation for Windows. Hold `Alt`, speak, release — text pastes at
 
 ## Run
 
-1. Download [`SETUP.bat`](https://raw.githubusercontent.com/learnamuse/lerni-typist/main/SETUP.bat) (right-click → Save link as).
-2. Double-click it. If Windows SmartScreen warns, click **More info → Run anyway**.
+1. Download the [Lerni Typist repository](https://github.com/learnamuse/lerni-typist) (green **Code** button → **Download ZIP**) and extract it. Keep `SETUP.bat` next to the `lib` folder.
+2. Double-click `SETUP.bat` in the extracted folder. If Windows SmartScreen warns, click **More info → Run anyway**.
 3. Choose **1 Install or update**, **2 Check installation**, or **3 Clean uninstall**.
 4. For install: watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
 
 **Check installation** shows what is present, what is missing or misconfigured, whether server is running, and whether startup is automatic or manual. It changes nothing.
 
-**Clean uninstall** removes Lerni Typist files, Start Menu/Startup shortcuts, background process, launcher log/backups, temp setup copy, Lerni Typist Hex setting keys, and the Hex auto-update policy if Lerni Typist created it. Official Hex and non-Lerni settings are preserved; `settings.json.bak` is restored when present.
+**Clean uninstall** removes Lerni Typist files, Start Menu/Startup shortcuts, background process, launcher log/backups, temp setup copy, Lerni Typist Hex setting keys, and the Hex auto-update policy if Lerni Typist created it. Official Hex and non-Lerni settings are preserved; current `settings.json` is cleaned in place and `settings.json.bak` is kept as a manual fallback (not restored automatically).
 
-The launcher runs `lib/lerni-typist.ps1` next to it, or downloads that script from this repo if you saved only `SETUP.bat`.
+The launcher runs `lib/lerni-typist.ps1` next to it. Both files are required; there is no remote-script fallback.
 
 ## What it installs
 
-- Hex dev build (portable) + TinyASR server + VAD to `%LOCALAPPDATA%\lerni-typist`
+- Hex dev build (portable copy, or an existing official `%APPDATA%\hex` install when its version matches) and TinyASR server + VAD installed to `%LOCALAPPDATA%\lerni-typist`
 - Start Menu folder **Lerni Typist** with **Hex Dictation** and **TinyASR Server** shortcuts
 - TinyASR server runs hidden in the background (no terminal window to keep open); choose automatic start at login or manual start from the Start Menu
 - Background launcher files and Startup entry named `lerni-typist-start-server`; the running server process is `tinyasr-server.exe`

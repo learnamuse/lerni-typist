@@ -7,7 +7,7 @@
     - Downloads Hex (dev by default; has Remote Dictation support)
     - Downloads TinyASR server, asks which language you dictate in, downloads that model pack
     - Writes Hex settings to use TinyASR via Custom API (merges, backs up)
-    - Creates Start Menu shortcuts, and auto-starts the TinyASR server at login
+    - Asks whether TinyASR server starts automatically at login or manually from Start Menu
     - Checks existing install at every step: verified files are reused; older Hex, TinyASR
       server, VAD or model pack prompts keep vs download new (with size); old launcher,
       settings and shortcuts are reported and updated; the final step re-verifies everything
@@ -37,9 +37,24 @@ $ProgressPreference = 'SilentlyContinue'
 
 # Clean exit on any failure: plain message, red, no PowerShell stack trace.
 trap {
+    $failureMessage = $_.Exception.Message
+    if ($script:ServerWasRunning -and -not $script:ServerRestarted) {
+        try {
+            foreach ($restartRoot in @($script:RestartRoots)) {
+                $restartVbs = Join-Path $restartRoot 'tinyasr\lerni-typist-start-server.vbs'
+                if (Test-Path $restartVbs) {
+                    Start-TinyAsrBackground -VbsPath $restartVbs -Quiet
+                    $script:ServerRestarted = $true
+                } elseif (Test-Path (Join-Path $restartRoot 'tinyasr\start-server.bat')) {
+                    Start-Process -FilePath (Join-Path $restartRoot 'tinyasr\start-server.bat') -WindowStyle Hidden | Out-Null
+                    $script:ServerRestarted = $true
+                }
+            }
+        } catch { }
+    }
     Write-Host ""
     Write-Host "  Setup failed" -ForegroundColor Red
-    Write-Host "  $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "  $failureMessage" -ForegroundColor Red
     Write-Host ""
     Write-Host "  Fix the issue above, then run the setup again." -ForegroundColor DarkGray
     exit 1
@@ -55,6 +70,21 @@ try { $Host.UI.RawUI.WindowTitle = "Lerni Typist $($script:AppVersion)" } catch 
 $script:StepNo = 0
 $script:StepTotal = 10
 $script:WarnCount = 0
+$script:ServerWasRunning = $false
+$script:ServerRestarted = $false
+$script:RestartRoots = @()
+$script:InstallRootPointer = "$env:LOCALAPPDATA\lerni-typist-install-root.txt"
+$script:AllowedHexPolicyKeys = @("HKLM:\SOFTWARE\Policies\Anomaly\Hex", "HKCU:\SOFTWARE\Policies\Anomaly\Hex")
+# Single source of truth for Lerni-owned Hex settings (nested paths in settings.json).
+$script:HexLerniSettings = [ordered]@{
+    "labs.remote_dictation"                   = $true
+    "remote_transcription.backend"            = "custom"
+    "remote_transcription.use_for.dictation"  = $true
+    "remote_transcription.custom.provider_id" = ""
+    "remote_transcription.custom.protocol"    = "openai-transcriptions"
+    "remote_transcription.custom.base_url"    = "http://127.0.0.1:8092/v1"
+    "remote_transcription.custom.model_id"    = "tinyasr"
+}
 
 # ──────────────────────────────────────────────
 # Helpers: mascot banner, step reporting + verification
@@ -480,11 +510,34 @@ function Get-InstalledDirFromShortcut {
     )
     foreach ($lnk in $paths) {
         if (-not (Test-Path $lnk)) { continue }
-        try { $target = "$((($shell.CreateShortcut($lnk)).TargetPath))" } catch { continue }
+        try {
+            $sc = $shell.CreateShortcut($lnk)
+            $target = "$($sc.TargetPath)"
+            $shortcutArgs = "$($sc.Arguments)"
+        } catch { continue }
+        if ($target -match '(?i)\\wscript\.exe$') {
+            $target = ($shortcutArgs -replace '(?i)^.*?//nologo\s+', '').Trim().Trim('"')
+        }
         if ($target -match '(?i)^(.*)\\tinyasr\\(lerni-typist-start-server\.(vbs|bat)|start-server\.bat)$') { return $Matches[1] }
         if ($target -match '(?i)^(.*)\\hex\\hex\.exe$') { return $Matches[1] }
     }
     return $null
+}
+function Test-OldStartupShortcutOwned {
+    param([string]$Path, [string[]]$Roots = @())
+    try {
+        $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+        $target = "$($sc.TargetPath)"
+        $description = "$($sc.Description)"
+        $shortcutArgs = "$($sc.Arguments)"
+    } catch { return $true }
+    if (-not $target) { return $true }
+    if ($target -like '*start-server.bat') { return $true }
+    if ($description -like '*TinyASR*') { return $true }
+    foreach ($root in $Roots) {
+        if ($root -and ($target -like "$root*" -or $shortcutArgs -like "*$root*")) { return $true }
+    }
+    return $false
 }
 function Remove-JsonPath {
     param($Root, [string]$Path)
@@ -517,49 +570,38 @@ function Remove-JsonPath {
 function Clear-HexLerniSettings {
     $sf = "$env:APPDATA\hex\settings.json"
     $bak = "$sf.bak"
-    $hadBak = Test-Path $bak
-    $source = if ($hadBak) { $bak } else { $sf }
-    if (-not (Test-Path $source)) {
-        if ($hadBak -and (Test-Path $bak)) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }
+    $sources = @()
+    if (Test-Path -LiteralPath $sf) { $sources += $sf }
+    if (Test-Path -LiteralPath $bak) { $sources += $bak }
+    if ($sources.Count -eq 0) { return }
+    $obj = $null
+    foreach ($source in $sources) {
+        try {
+            $parsed = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $parsed -and $parsed -is [System.Management.Automation.PSCustomObject]) { $obj = $parsed; break }
+        } catch { }
+    }
+    if ($null -eq $obj) {
+        Write-Warn "Could not clean Hex settings" "$sf - settings JSON unreadable"
         return
     }
     try {
-        $obj = Get-Content $source -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($null -eq $obj -or $obj -isnot [System.Management.Automation.PSCustomObject]) { throw "settings root is not a JSON object" }
-        $flatKeys = @(
-            'labs.remote_dictation', 'remote_transcription.backend', 'remote_transcription.use_for.dictation',
-            'remote_transcription.custom.provider_id', 'remote_transcription.custom.protocol',
-            'remote_transcription.custom.base_url', 'remote_transcription.custom.model_id',
-            'transcription.language'
-        )
+        $flatKeys = @($script:HexLerniSettings.Keys) + 'transcription.language'
         foreach ($p in @($obj.PSObject.Properties)) {
             if ($flatKeys -contains $p.Name) { $obj.PSObject.Properties.Remove($p.Name) }
         }
-        $removeNested = -not $hadBak
-        if ($hadBak) {
-            $b = Get-JsonPath $obj 'remote_transcription.custom.base_url'
-            if ($b.Found -and "$($b.Value)" -eq 'http://127.0.0.1:8092/v1') { $removeNested = $true }
-        }
-        if ($removeNested) {
-            foreach ($p in @(
-                'labs.remote_dictation', 'remote_transcription.backend', 'remote_transcription.use_for.dictation',
-                'remote_transcription.custom.provider_id', 'remote_transcription.custom.protocol',
-                'remote_transcription.custom.base_url', 'remote_transcription.custom.model_id'
-            )) { Remove-JsonPath $obj $p }
-        }
+        foreach ($p in @($script:HexLerniSettings.Keys)) { Remove-JsonPath $obj $p }
         if (@($obj.PSObject.Properties).Count -eq 0) {
-            if (Test-Path $sf) { Remove-Item -LiteralPath $sf -Force }
-            if ($hadBak -and (Test-Path $bak)) { Remove-Item -LiteralPath $bak -Force }
+            if (Test-Path -LiteralPath $sf) { Remove-Item -LiteralPath $sf -Force }
             $hexDir = "$env:APPDATA\hex"
-            if (Test-Path $hexDir) {
+            if (Test-Path -LiteralPath $hexDir) {
                 if (@(Get-ChildItem -LiteralPath $hexDir -Force -ErrorAction SilentlyContinue).Count -eq 0) { Remove-Item -LiteralPath $hexDir -Force -ErrorAction SilentlyContinue }
             }
             Write-Ok "Hex settings cleaned" $hexDir
         } else {
             $json = $obj | ConvertTo-Json -Depth 20 -Compress
             [IO.File]::WriteAllText($sf, $json, [Text.UTF8Encoding]::new($false))
-            if ($hadBak -and (Test-Path $bak)) { Remove-Item -LiteralPath $bak -Force }
-            Write-Ok "Hex settings restored and cleaned" $sf
+            Write-Ok "Hex settings cleaned" $sf
         }
     } catch {
         Write-Warn "Could not clean Hex settings" "$sf - $($_.Exception.Message)"
@@ -600,19 +642,11 @@ function Invoke-CheckInstallation {
         if ($null -eq $settingsObj -or $settingsObj -isnot [System.Management.Automation.PSCustomObject]) {
             Write-Warn "Hex settings unreadable" $sf; $missing += "Hex settings JSON"
         } else {
-            $checkKeys = @(
-                @{ Path = 'labs.remote_dictation'; Value = $true },
-                @{ Path = 'remote_transcription.backend'; Value = 'custom' },
-                @{ Path = 'remote_transcription.use_for.dictation'; Value = $true },
-                @{ Path = 'remote_transcription.custom.provider_id'; Value = '' },
-                @{ Path = 'remote_transcription.custom.protocol'; Value = 'openai-transcriptions' },
-                @{ Path = 'remote_transcription.custom.base_url'; Value = 'http://127.0.0.1:8092/v1' },
-                @{ Path = 'remote_transcription.custom.model_id'; Value = 'tinyasr' }
-            )
             $badKeys = @()
-            foreach ($s in $checkKeys) {
-                $got = Get-JsonPath $settingsObj $s.Path
-                if (-not $got.Found -or $got.Value -ne $s.Value) { $badKeys += $s.Path }
+            foreach ($k in $script:HexLerniSettings.Keys) {
+                $want = $script:HexLerniSettings[$k]
+                $got = Get-JsonPath $settingsObj $k
+                if (-not $got.Found -or $got.Value -ne $want) { $badKeys += $k }
             }
             if ($badKeys.Count -eq 0) { Write-Ok "Hex settings configured for TinyASR" $sf }
             else { Write-Warn "Hex settings incomplete" ($badKeys -join ', '); $missing += "Hex settings keys: $($badKeys -join ', ')" }
@@ -724,6 +758,10 @@ function Invoke-Uninstall {
     }
     foreach ($lnk in $links) {
         if (Test-Path $lnk) {
+            if ($lnk -eq "$startup\TinyASR Server.lnk" -and -not (Test-OldStartupShortcutOwned $lnk $candidateDirs)) {
+                Write-Warn "Old Startup shortcut left in place (not recognized as Lerni Typist)" $lnk
+                continue
+            }
             try {
                 Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop
                 Write-Ok "Removed shortcut" $lnk
@@ -752,6 +790,10 @@ function Invoke-Uninstall {
     }
     $policyMarkers = @($policyMarkers | Select-Object -Unique)
     foreach ($regKey in $policyMarkers) {
+        if ($script:AllowedHexPolicyKeys -notcontains $regKey) {
+            Write-Warn "Ignored unrecognized Hex policy marker" $regKey
+            continue
+        }
         if (-not (Test-Path $regKey)) { continue }
         $val = $null
         try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
@@ -765,7 +807,7 @@ function Invoke-Uninstall {
             }
         }
     }
-    foreach ($regKey in @("HKLM:\SOFTWARE\Policies\Anomaly\Hex", "HKCU:\SOFTWARE\Policies\Anomaly\Hex")) {
+    foreach ($regKey in $script:AllowedHexPolicyKeys) {
         if ($policyMarkers -contains $regKey -or -not (Test-Path $regKey)) { continue }
         $val = $null
         try { $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates } catch { }
@@ -787,15 +829,24 @@ function Invoke-Uninstall {
     }
     $tempScript = Join-Path $env:TEMP 'lerni-typist.ps1'
     if (Test-Path $tempScript) { Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue }
-    if ($leftovers.Count -eq 0) { Write-Ok "Lerni Typist uninstalled cleanly" }
-    else { Write-Warn "Uninstall finished with leftovers" ($leftovers -join '; ') }
+    if ($leftovers.Count -eq 0) {
+        if (Test-Path -LiteralPath $script:InstallRootPointer) { Remove-Item -LiteralPath $script:InstallRootPointer -Force -ErrorAction SilentlyContinue }
+        Write-Ok "Lerni Typist uninstalled cleanly"
+    } else { Write-Warn "Uninstall finished with leftovers" ($leftovers -join '; ') }
 }
 
 # ──────────────────────────────────────────────
 # Main menu: install / check / clean uninstall
 # ──────────────────────────────────────────────
+try { $InstallDir = [IO.Path]::GetFullPath($InstallDir) } catch { }
 if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
     $inferredDir = Get-InstalledDirFromShortcut
+    if (-not $inferredDir -and (Test-Path -LiteralPath $script:InstallRootPointer)) {
+        try {
+            $pointerDir = (Get-Content -LiteralPath $script:InstallRootPointer -Raw).Trim()
+            if ($pointerDir) { $inferredDir = $pointerDir }
+        } catch { }
+    }
     if ($inferredDir -and (Test-Path $inferredDir)) { $InstallDir = $inferredDir }
 }
 Show-Banner
@@ -806,7 +857,7 @@ Write-Host "     1  Install or update" -ForegroundColor Gray
 Write-Host "     2  Check installation" -ForegroundColor Gray
 Write-Host "     3  Clean uninstall" -ForegroundColor Gray
 Write-Host ""
-$mode = "install"
+$mode = $null
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
     try { $answer = Read-Host "  Enter a number from the choices above (1, 2, or 3) - press Enter for 1" } catch { break }
@@ -815,6 +866,10 @@ for ($try = 0; $try -lt 3; $try++) {
     if ($a -eq "2") { $mode = "check"; break }
     if ($a -eq "3") { $mode = "uninstall"; break }
     Write-Host "  Please enter 1, 2 or 3." -ForegroundColor Yellow
+}
+if (-not $mode) {
+    Write-Host "  No valid choice entered. Exiting without changes." -ForegroundColor Yellow
+    exit 0
 }
 if ($mode -eq "check") { Invoke-CheckInstallation; exit 0 }
 if ($mode -eq "uninstall") { Invoke-Uninstall; exit 0 }
@@ -829,7 +884,14 @@ if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
 Write-Ok "Hex is not running"
 
 $serverWasRunning = $false
-if (Stop-OwnTinyAsrServer $InstallDir) { $serverWasRunning = $true }
+foreach ($ownRoot in @($InstallDir, "$env:LOCALAPPDATA\lerni-typist", "$env:LOCALAPPDATA\hex-tinyasr") | Select-Object -Unique) {
+    if (-not (Test-Path $ownRoot)) { continue }
+    if (Stop-OwnTinyAsrServer $ownRoot) {
+        $serverWasRunning = $true
+        $script:RestartRoots += $ownRoot
+    }
+}
+$script:ServerWasRunning = $serverWasRunning
 for ($i = 0; $i -lt 20; $i++) {
     if (-not (Get-Port8092OwnerPid)) { break }
     Start-Sleep -Milliseconds 250
@@ -849,6 +911,11 @@ foreach ($d in @($InstallDir, "$InstallDir\hex", "$InstallDir\tinyasr\models")) 
     Assert-True (Test-Path $d) "Folder missing: $d"
 }
 Write-Ok "Install folders ready" $InstallDir
+try {
+    [IO.File]::WriteAllText($script:InstallRootPointer, $InstallDir, [Text.UTF8Encoding]::new($false))
+} catch {
+    Write-Warn "Could not save install folder location" "$($script:InstallRootPointer) - $($_.Exception.Message)"
+}
 $oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
 if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
     Write-Warn "Old Lerni Typist folder found (no longer used; safe to delete)" $oldInstall
@@ -893,9 +960,11 @@ $hexCliPath = "$InstallDir\hex\hex.com"
 $useExistingHex = $false
 $foundHex = $null
 $existingVer = $null
+$hexAlreadyCurrent = $false
 if (Test-Path $hexCliPath) {
     try { $existingVer = (& $hexCliPath --version 2>$null) -split '\s+' | Select-Object -Last 1 } catch { }
     if ($existingVer -eq $ver) {
+        $hexAlreadyCurrent = $true
         Write-Ok "Lerni Typist Hex is already up to date" "Version $ver"
     } elseif ($existingVer) {
         $foundHex = [pscustomobject]@{ Source = 'Lerni Typist'; Version = $existingVer; Exe = $hexExePath; Cli = $hexCliPath }
@@ -989,7 +1058,7 @@ if ($useExistingHex) {
     Assert-True ($reported -eq $foundHex.Version) "existing Hex reports '$reported', expected '$($foundHex.Version)'"
     Write-Ok "Existing Hex ready (download skipped)" "$reported at $(Split-Path $hexExePath -Parent)"
 } else {
-    Start-Step "Download Hex"
+    if ($hexAlreadyCurrent) { Start-Step "Verify existing Hex" } else { Start-Step "Download Hex" }
     # hex.com must sit next to hex.exe: it looks for sibling hex.exe and refuses to run otherwise.
     Download-File $hexExeUrl $hexExePath $hexExeSha -ExpectedSize $hexExeSize
     Download-File $hexCliUrl $hexCliPath $hexCliSha -ExpectedSize $hexCliSize
@@ -1013,16 +1082,22 @@ $ghHeaders = @{ 'User-Agent' = 'lerni-typist-setup' }
 # shortcut: tracks /latest (auto-upgrades on re-run); pin a release when reproducibility matters
 $release = $null
 $serverAsset = $null
+$releaseError = ""
 try {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/tikhomirov/tinyasr-server/releases/latest" -Headers $ghHeaders -TimeoutSec 30
     $serverAsset = $release.assets | Where-Object { $_.name -eq 'tinyasr-server-windows-x86_64.exe' } | Select-Object -First 1
 } catch {
-    Write-Warn "Could not read TinyASR server release info; using fallback download" $_.Exception.Message
+    $releaseError = $_.Exception.Message
 }
-$serverUrl = if ($serverAsset) { $serverAsset.browser_download_url } else { "https://github.com/tikhomirov/tinyasr-server/releases/latest/download/tinyasr-server-windows-x86_64.exe" }
-$serverSha = if ($serverAsset -and $serverAsset.digest -like 'sha256:*') { $serverAsset.digest.Substring(7) } else { "" }
-$serverSize = if ($serverAsset) { [long]$serverAsset.size } else { 0 }
-$serverTag = if ($release -and $release.tag_name) { $release.tag_name } else { "" }
+if (-not $serverAsset -or "$($serverAsset.digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') {
+    $detail = if ($releaseError) { " ($releaseError)" } else { "" }
+    throw "Could not verify the latest TinyASR server download: missing SHA-256 digest from GitHub$detail. Check your internet connection and run setup again."
+}
+$serverUrl = $serverAsset.browser_download_url
+Assert-True ($serverUrl -match '^https://') "TinyASR server download URL is not HTTPS"
+$serverSha = $serverAsset.digest.Substring(7)
+$serverSize = [long]$serverAsset.size
+$serverTag = if ($release.tag_name) { $release.tag_name } else { "" }
 $tinyasrServerPath = "$InstallDir\tinyasr\tinyasr-server.exe"
 $serverKept = Resolve-ExistingOrDownload -Label "TinyASR server" -OutPath $tinyasrServerPath -Url $serverUrl -ExpectedSha256 $serverSha -ExpectedSize $serverSize -CurrentVersion $serverTag
 
@@ -1136,7 +1211,7 @@ for ($i = 0; $i -lt $langCodes.Count; $i += 4) {
     }
     Write-Host ("    " + ($row -join ' ')) -ForegroundColor Gray
 }
-$langCode = "en"
+$langCode = $null
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
     try { $answer = Read-Host "  Enter a language code from the list above - press Enter for en" } catch { break }
@@ -1145,6 +1220,7 @@ for ($try = 0; $try -lt 3; $try++) {
     if ($languagePacks.ContainsKey($c)) { $langCode = $c; break }
     Write-Host "  Unknown language '$answer'. Enter one of the codes listed above." -ForegroundColor Yellow
 }
+if (-not $langCode) { throw "No valid language selected. Run setup again." }
 $langName = $languagePacks[$langCode][0]
 $langPack = $languagePacks[$langCode][1]
 Write-Ok "Language selected: $langName ($langCode)" "Voice model: $langPack"
@@ -1287,15 +1363,7 @@ Ensure-Dir $hexSettingsDir
 $settingsFile = "$hexSettingsDir\settings.json"
 
 # Hex 2479 reads nested objects from settings.json; dotted keys are only CLI names.
-$settings = [ordered]@{
-    "labs.remote_dictation"                   = $true
-    "remote_transcription.backend"            = "custom"
-    "remote_transcription.use_for.dictation"  = $true
-    "remote_transcription.custom.provider_id" = ""
-    "remote_transcription.custom.protocol"    = "openai-transcriptions"
-    "remote_transcription.custom.base_url"    = "http://127.0.0.1:8092/v1"
-    "remote_transcription.custom.model_id"    = "tinyasr"
-}
+$settings = $script:HexLerniSettings
 
 $merged = [pscustomobject]@{}
 $changedSettings = @()
@@ -1358,21 +1426,25 @@ if (-not (Test-Path $startupShortcutPath) -and -not (Test-Path $legacyStartupSho
     $startAtLogin = $false
 }
 $defaultWord = if ($startAtLogin) { "yes" } else { "no" }
+$startupChosen = $false
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
     try { $answer = Read-Host "  Start TinyASR Server automatically when Windows starts? Type Y for yes or N for no - press Enter for $defaultWord" } catch { break }
     $a = "$answer".Trim().ToLowerInvariant()
-    if (-not $a) { break }
-    if ($a -match '^(y|yes)$') { $startAtLogin = $true; break }
-    if ($a -match '^(n|no)$') { $startAtLogin = $false; break }
+    if (-not $a) { $startupChosen = $true; break }
+    if ($a -match '^(y|yes)$') { $startAtLogin = $true; $startupChosen = $true; break }
+    if ($a -match '^(n|no)$') { $startAtLogin = $false; $startupChosen = $true; break }
     Write-Host "  Please answer y or n." -ForegroundColor Yellow
 }
+if (-not $startupChosen) { throw "No valid startup choice entered. Run setup again." }
 if ($startAtLogin) {
     Write-Ok "TinyASR Server will start automatically at login" "Runs in the background - no window to keep open"
 } else {
     Write-Ok "TinyASR Server will start manually" "Use the 'TinyASR Server' Start Menu shortcut"
 }
 
+$wscriptPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$vbsShortcutArgs = "//nologo `"$vbsPath`""
 $shortcutDefs = @(
     [pscustomobject]@{
         Path = "$startMenu\Lerni Typist\Hex Dictation.lnk"
@@ -1384,8 +1456,8 @@ $shortcutDefs = @(
     },
     [pscustomobject]@{
         Path = $startMenuServerShortcut
-        Target = $vbsPath
-        Arguments = ''
+        Target = $wscriptPath
+        Arguments = $vbsShortcutArgs
         WorkingDirectory = "$InstallDir\tinyasr"
         Description = "Start TinyASR transcription server in the background"
         WindowStyle = 1
@@ -1394,8 +1466,8 @@ $shortcutDefs = @(
 if ($startAtLogin) {
     $shortcutDefs += [pscustomobject]@{
         Path = $startupShortcutPath
-        Target = $vbsPath
-        Arguments = ''
+        Target = $wscriptPath
+        Arguments = $vbsShortcutArgs
         WorkingDirectory = "$InstallDir\tinyasr"
         Description = "Lerni Typist TinyASR server (runs in background)"
         WindowStyle = 7
@@ -1432,14 +1504,7 @@ if (-not $startAtLogin -and (Test-Path $startupShortcutPath)) {
     Write-Ok "Automatic startup turned off" "Startup shortcut removed"
 }
 if (Test-Path $legacyStartupShortcut) {
-    $legacyTarget = ""
-    $legacyDescription = ""
-    try {
-        $legacySc = $shell.CreateShortcut($legacyStartupShortcut)
-        $legacyTarget = "$($legacySc.TargetPath)"
-        $legacyDescription = "$($legacySc.Description)"
-    } catch { }
-    if (-not $legacyTarget -or $legacyTarget -like "$InstallDir*" -or $legacyTarget -like '*start-server.bat' -or $legacyDescription -like '*TinyASR*') {
+    if (Test-OldStartupShortcutOwned $legacyStartupShortcut @($InstallDir)) {
         Remove-Item $legacyStartupShortcut -Force
         Write-Ok "Old Startup shortcut removed" $legacyStartupShortcut
     } else {
@@ -1463,7 +1528,7 @@ if ($startAtLogin) {
 # ──────────────────────────────────────────────
 Start-Step "Hex auto-updates"
 $existingUpdatePolicy = $null
-foreach ($regKey in @("HKLM:\SOFTWARE\Policies\Anomaly\Hex", "HKCU:\SOFTWARE\Policies\Anomaly\Hex")) {
+foreach ($regKey in $script:AllowedHexPolicyKeys) {
     try {
         $val = (Get-ItemProperty -Path $regKey -Name DisableUpdates -ErrorAction Stop).DisableUpdates
         if ($val -eq 1) {
@@ -1490,7 +1555,7 @@ if ($existingUpdatePolicy) {
     } else {
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
-        $key = if ($isAdmin) { "HKLM:\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU:\SOFTWARE\Policies\Anomaly\Hex" }
+        $key = if ($isAdmin) { $script:AllowedHexPolicyKeys[0] } else { $script:AllowedHexPolicyKeys[1] }
         if (-not $isAdmin) {
             Write-Warn "Not running as Administrator; auto-updates may stay enabled" "HKCU\SOFTWARE\Policies is usually protected; an administrator can disable updates for this PC under HKLM."
         }
@@ -1552,18 +1617,10 @@ $wantHexVer = if ($useExistingHex) { $foundHex.Version } else { $ver }
 Assert-True ($finalHexVer -eq $wantHexVer) "Hex reports '$finalHexVer', expected '$wantHexVer'"
 Write-Ok "Hex launches correctly" "Version $finalHexVer"
 $finalSettings = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
-$finalKeys = @(
-    @{ Path = 'labs.remote_dictation';                   Value = $true },
-    @{ Path = 'remote_transcription.backend';            Value = 'custom' },
-    @{ Path = 'remote_transcription.use_for.dictation';  Value = $true },
-    @{ Path = 'remote_transcription.custom.provider_id'; Value = '' },
-    @{ Path = 'remote_transcription.custom.protocol';    Value = 'openai-transcriptions' },
-    @{ Path = 'remote_transcription.custom.base_url';    Value = 'http://127.0.0.1:8092/v1' },
-    @{ Path = 'remote_transcription.custom.model_id';    Value = 'tinyasr' }
-)
-foreach ($s in $finalKeys) {
-    $got = Get-JsonPath $finalSettings $s.Path
-    Assert-True ($got.Found -and $got.Value -eq $s.Value) "Hex settings do not route dictation to TinyASR ($($s.Path) = '$($got.Value)')"
+foreach ($k in $script:HexLerniSettings.Keys) {
+    $want = $script:HexLerniSettings[$k]
+    $got = Get-JsonPath $finalSettings $k
+    Assert-True ($got.Found -and $got.Value -eq $want) "Hex settings do not route dictation to TinyASR ($k = '$($got.Value)')"
 }
 Write-Ok "Hex is connected to TinyASR" "http://127.0.0.1:8092/v1 | model tinyasr | language $langCode"
 $finalBat = Get-Content $batPath -Raw
@@ -1594,6 +1651,7 @@ if ($startAtLogin) {
 }
 if ($startAtLogin -or $serverWasRunning) {
     Start-TinyAsrBackground -VbsPath $vbsPath -Quiet
+    $script:ServerRestarted = $true
     $healthy = $false
     for ($i = 0; $i -lt 30; $i++) {
         if (Test-TinyAsrHealthy) { $healthy = $true; break }
@@ -1603,6 +1661,7 @@ if ($startAtLogin -or $serverWasRunning) {
         Write-Ok "TinyASR Server is running in the background" "http://127.0.0.1:8092/health"
     } else {
         Write-Warn "TinyASR Server did not answer on port 8092 yet" "Run 'TinyASR Server' from the Start Menu or check lerni-typist-server.log"
+        throw "TinyASR Server did not start. Dictation will not work until it is running; start 'TinyASR Server' from the Start Menu or check lerni-typist-server.log."
     }
 }
 if ($script:WarnCount -gt 0) {
