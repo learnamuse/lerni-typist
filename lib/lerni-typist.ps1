@@ -257,7 +257,8 @@ function Download-File {
         [string]$ExpectedSha256 = "",
         [string]$ExpectedGitSha1 = "",
         [long]$ExpectedSize = 0,
-        [switch]$SkipExistingCheck
+        [switch]$SkipExistingCheck,
+        [switch]$Confirmed
     )
 
     # Already there? Verify it against the expected checksum and keep it if it matches.
@@ -276,9 +277,25 @@ function Download-File {
         }
     }
 
+    $fileName = Split-Path $OutPath -Leaf
+    if (-not $Confirmed) {
+        $sizeLabel = if ($ExpectedSize -gt 0) {
+            if ($ExpectedSize -ge 1MB) { "{0:N1} MB" -f ($ExpectedSize / 1MB) } else { "{0:N0} KB" -f ($ExpectedSize / 1KB) }
+        } else { "size unknown" }
+        Write-Host "  Download needed: $fileName ($sizeLabel)" -ForegroundColor Cyan
+        $doDownload = $true
+        for ($try = 0; $try -lt 3; $try++) {
+            $answer = ""
+            try { $answer = Read-Host "  Download $fileName ($sizeLabel)? Type Y to download or N to cancel - press Enter for Y" } catch { break }
+            $a = "$answer".Trim().ToLowerInvariant()
+            if (-not $a -or $a -match '^(y|yes)$') { $doDownload = $true; break }
+            if ($a -match '^(n|no)$') { $doDownload = $false; break }
+            Write-Host "  Please type Y or N." -ForegroundColor Yellow
+        }
+        if (-not $doDownload) { throw "Download cancelled: $fileName. Run setup again to continue." }
+    }
     $partial = "$OutPath.partial"
     if (Test-Path $partial) { Remove-Item $partial -Force }
-    $fileName = Split-Path $OutPath -Leaf
     Write-Detail "Downloading $fileName" 2
     if (-not ('LerniWebClient' -as [type])) {
         $webClientCode = @"
@@ -403,14 +420,14 @@ function Resolve-ExistingOrDownload {
     Write-Detail "$OutPath ($('{0:N1}' -f ($haveBytes / 1MB)) MB on disk; $currentText$sizeText)" 4
     $answer = "d"
     try {
-        $answer = Read-Host "  [K]eep existing / [D]ownload new ($sizeText) [D]"
+        $answer = Read-Host "  Keep existing file or download new? Type K to keep, or D to download ($sizeText) - press Enter for D"
     } catch { }
     if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
         Write-Warn "Keeping existing $Label; new copy not downloaded" $OutPath
         return $true
     }
     Write-Ok "Will download $Label ($sizeText)"
-    Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize -SkipExistingCheck
+    Download-File -Url $Url -OutPath $OutPath -ExpectedSha256 $ExpectedSha256 -ExpectedGitSha1 $ExpectedGitSha1 -ExpectedSize $ExpectedSize -SkipExistingCheck -Confirmed
     return $false
 }
 
@@ -666,7 +683,7 @@ function Invoke-Uninstall {
     Write-Host ("  " + ("-" * 58)) -ForegroundColor DarkGray
     Write-Host "  This removes Lerni Typist files, shortcuts, and TinyASR Server." -ForegroundColor Gray
     $answer = ""
-    try { $answer = Read-Host "  Remove Lerni Typist? [y/N]" } catch { }
+    try { $answer = Read-Host "  Remove Lerni Typist? Type Y for yes or N for no - press Enter for no" } catch { }
     if (-not ($answer -and $answer.Trim() -match '^(y|yes)$')) {
         Write-Ok "Uninstall cancelled"
         return
@@ -792,7 +809,7 @@ Write-Host ""
 $mode = "install"
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
-    try { $answer = Read-Host "  Choose [1]" } catch { break }
+    try { $answer = Read-Host "  Enter a number from the choices above (1, 2, or 3) - press Enter for 1" } catch { break }
     $a = "$answer".Trim()
     if (-not $a -or $a -eq "1") { $mode = "install"; break }
     if ($a -eq "2") { $mode = "check"; break }
@@ -862,14 +879,14 @@ $hexExeUrl = [Uri]::new($manifestBase, $winExe.url).AbsoluteUri
 $hexExeSha = $winExe.sha256
 $hexCliUrl = [Uri]::new($manifestBase, $winCli.url).AbsoluteUri
 $hexCliSha = $winCli.sha256
+$hexExeSize = if ($winExe.PSObject.Properties['size']) { [long]$winExe.size } else { 0 }
+$hexCliSize = if ($winCli.PSObject.Properties['size']) { [long]$winCli.size } else { 0 }
 Assert-True ($hexExeUrl -match '^https://' -and $hexExeUrl -ne $manifestUrl) "Hex exe URL did not resolve: $hexExeUrl"
 Assert-True ($hexCliUrl -match '^https://' -and $hexCliUrl -ne $manifestUrl) "Hex cli URL did not resolve: $hexCliUrl"
 Write-Ok "Hex download info ready" "Hex $ver ($HexChannel) - Windows x64 + command-line, checksums present"
 
 # Existing Hex: Lerni Typist copy first, else the official direct install (%APPDATA%\hex).
-$hexDownloadBytes = 0L
-if ($winExe.PSObject.Properties['size']) { $hexDownloadBytes += [long]$winExe.size }
-if ($winCli.PSObject.Properties['size']) { $hexDownloadBytes += [long]$winCli.size }
+$hexDownloadBytes = $hexExeSize + $hexCliSize
 $sizeText = if ($hexDownloadBytes -gt 0) { "download $('{0:N1}' -f ($hexDownloadBytes / 1MB)) MB" } else { "size unknown" }
 $hexExePath = "$InstallDir\hex\hex.exe"
 $hexCliPath = "$InstallDir\hex\hex.com"
@@ -924,7 +941,7 @@ if ($foundHex) {
         Write-Detail "Setup version: $ver | $sizeText" 4
         $answer = "d"
         try {
-            $answer = Read-Host "  [K]eep existing / [D]ownload new ($sizeText) [D]"
+            $answer = Read-Host "  Keep existing Hex or download new? Type K to keep, or D to download ($sizeText) - press Enter for D"
         } catch { }
         if ($answer -and ($answer.Trim() -match '^(k|keep)$')) {
             $useExistingHex = $true
@@ -974,8 +991,8 @@ if ($useExistingHex) {
 } else {
     Start-Step "Download Hex"
     # hex.com must sit next to hex.exe: it looks for sibling hex.exe and refuses to run otherwise.
-    Download-File $hexExeUrl $hexExePath $hexExeSha
-    Download-File $hexCliUrl $hexCliPath $hexCliSha
+    Download-File $hexExeUrl $hexExePath $hexExeSha -ExpectedSize $hexExeSize
+    Download-File $hexCliUrl $hexCliPath $hexCliSha -ExpectedSize $hexCliSize
 
     Assert-True ((Test-Path $hexExePath) -and (Test-Path $hexCliPath)) "Hex files missing after download"
     # Probe with hex.com (the console entry point) — hex.exe is GUI-only.
@@ -1122,7 +1139,7 @@ for ($i = 0; $i -lt $langCodes.Count; $i += 4) {
 $langCode = "en"
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
-    try { $answer = Read-Host "  Language code [en]" } catch { break }
+    try { $answer = Read-Host "  Enter a language code from the list above - press Enter for en" } catch { break }
     $c = "$answer".Trim().ToLowerInvariant()
     if (-not $c) { $c = "en" }
     if ($languagePacks.ContainsKey($c)) { $langCode = $c; break }
@@ -1340,10 +1357,10 @@ $startAtLogin = $true
 if (-not (Test-Path $startupShortcutPath) -and -not (Test-Path $legacyStartupShortcut) -and (Test-Path $startMenuServerShortcut)) {
     $startAtLogin = $false
 }
-$defaultLabel = if ($startAtLogin) { "[Y/n]" } else { "[y/N]" }
+$defaultWord = if ($startAtLogin) { "yes" } else { "no" }
 for ($try = 0; $try -lt 3; $try++) {
     $answer = ""
-    try { $answer = Read-Host "  Start TinyASR Server automatically when Windows starts? $defaultLabel" } catch { break }
+    try { $answer = Read-Host "  Start TinyASR Server automatically when Windows starts? Type Y for yes or N for no - press Enter for $defaultWord" } catch { break }
     $a = "$answer".Trim().ToLowerInvariant()
     if (-not $a) { break }
     if ($a -match '^(y|yes)$') { $startAtLogin = $true; break }
@@ -1461,7 +1478,7 @@ if ($existingUpdatePolicy) {
     $doDisable = $DisableUpdates.IsPresent
     if (-not $doDisable) {
         try {
-            $answer = Read-Host "  Disable Hex auto-updates? [y/N]"
+            $answer = Read-Host "  Disable Hex auto-updates? Type Y for yes or N for no - press Enter for no"
             $doDisable = $answer.Trim() -match '^(y|yes)$'
         } catch {
             # Non-interactive host (e.g. automation): keep default of not touching the registry.
