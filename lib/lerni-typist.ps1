@@ -1,9 +1,10 @@
 ﻿<# 
 .SYNOPSIS
     Lerni Typist - one-click setup: Hex + TinyASR server for local voice dictation.
-    Run in PowerShell (no admin needed). Creates a portable, self-contained install.
+    Run in PowerShell (no admin needed). Installs a self-contained copy, or reuses a matching official Hex install.
 
 .DESCRIPTION
+    - Menu: install/update, check installation, clean uninstall, check TinyASR server status, stop TinyASR server
     - Downloads Hex (dev by default; has Remote Dictation support)
     - Downloads TinyASR server, asks which language you dictate in, downloads that model pack
     - Writes Hex settings to use TinyASR via Custom API (merges, backs up)
@@ -13,6 +14,7 @@
       settings and shortcuts are reported and updated; the final step re-verifies everything
     - Asks whether to disable Hex auto-updates (or pass -DisableUpdates to skip the prompt;
       an elevated shell is needed for the HKLM policy key)
+    - Clean uninstall removes Lerni Typist files and, if confirmed, an official Hex install too
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\lib\lerni-typist.ps1
@@ -462,6 +464,42 @@ function Resolve-ExistingOrDownload {
 }
 
 function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path | Out-Null } }
+function Get-SavedFileChecksum {
+    param([string]$MetadataPath, [string]$Name)
+    if (-not (Test-Path -LiteralPath $MetadataPath)) { return $null }
+    try {
+        $obj = Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($obj -is [System.Management.Automation.PSCustomObject]) {
+            $prop = $obj.PSObject.Properties[$Name]
+            if ($prop -and $prop.Value) { return $prop.Value }
+        }
+    } catch { }
+    return $null
+}
+function Test-SavedFileCurrent {
+    param([string]$MetadataPath, [string]$Name, [string]$Path)
+    $saved = Get-SavedFileChecksum -MetadataPath $MetadataPath -Name $Name
+    if (-not $saved -or -not "$($saved.sha256)") { return $false }
+    $size = if ($saved.PSObject.Properties['size']) { [long]$saved.size } else { 0 }
+    return ((Get-ExistingFileState -Path $Path -ExpectedSha256 "$($saved.sha256)" -ExpectedSize $size).State -eq 'Current')
+}
+function Save-FileChecksum {
+    param([string]$MetadataPath, [string]$Name, [string]$Path)
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower()
+    $size = [long](Get-Item -LiteralPath $Path).Length
+    $obj = $null
+    if (Test-Path -LiteralPath $MetadataPath) {
+        try {
+            $parsed = Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($parsed -is [System.Management.Automation.PSCustomObject]) { $obj = $parsed }
+        } catch { }
+    }
+    if (-not $obj) { $obj = [pscustomobject]@{} }
+    $record = [pscustomobject]@{ sha256 = $hash; size = $size }
+    $prop = $obj.PSObject.Properties[$Name]
+    if ($prop) { $prop.Value = $record } else { $obj | Add-Member -NotePropertyName $Name -NotePropertyValue $record }
+    [IO.File]::WriteAllText($MetadataPath, ($obj | ConvertTo-Json -Depth 5 -Compress), [Text.UTF8Encoding]::new($false))
+}
 function Get-Port8092OwnerPid {
     try {
         $conn = Get-NetTCPConnection -LocalPort 8092 -State Listen -ErrorAction Stop | Select-Object -First 1
@@ -472,7 +510,11 @@ function Get-Port8092OwnerPid {
 function Test-TinyAsrHealthy {
     try {
         $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8092/health' -TimeoutSec 2 -ErrorAction Stop
-        return ($r.StatusCode -eq 200)
+        if ($r.StatusCode -ne 200) { return $false }
+        $portPid = Get-Port8092OwnerPid
+        if (-not $portPid) { return $false }
+        $owner = Get-Process -Id $portPid -ErrorAction SilentlyContinue
+        return [bool]($owner -and $owner.ProcessName -eq 'tinyasr-server')
     } catch { return $false }
 }
 function Start-TinyAsrBackground {
@@ -523,20 +565,37 @@ function Get-InstalledDirFromShortcut {
     }
     return $null
 }
-function Test-OldStartupShortcutOwned {
-    param([string]$Path, [string[]]$Roots = @())
+function Get-ShortcutTargetPath {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
     try {
         $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
         $target = "$($sc.TargetPath)"
-        $description = "$($sc.Description)"
         $shortcutArgs = "$($sc.Arguments)"
-    } catch { return $true }
-    if (-not $target) { return $true }
-    if ($target -like '*start-server.bat') { return $true }
-    if ($description -like '*TinyASR*') { return $true }
-    foreach ($root in $Roots) {
-        if ($root -and ($target -like "$root*" -or $shortcutArgs -like "*$root*")) { return $true }
+    } catch { return $null }
+    if ($target -match '(?i)\\wscript\.exe$') {
+        $target = ($shortcutArgs -replace '(?i)^.*?//nologo\s+', '').Trim().Trim('"')
     }
+    if (-not $target) { return $null }
+    return $target
+}
+function Test-OldStartupShortcutOwned {
+    param([string]$Path, [string[]]$Roots = @())
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+        $target = "$($sc.TargetPath)"
+        $shortcutArgs = "$($sc.Arguments)"
+    } catch { return $false }
+    $combined = "$target $shortcutArgs"
+    foreach ($root in $Roots) {
+        if ($root) {
+            $rootFull = ([IO.Path]::GetFullPath($root)).TrimEnd('\')
+            if ($combined.IndexOf($rootFull, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+        }
+    }
+    if ($target -match '(?i)\\tinyasr\\(lerni-typist-start-server\.(vbs|bat)|start-server\.bat)$') { return $true }
+    if ($combined -match '(?i)\\tinyasr\\(lerni-typist-start-server\.vbs|start-server\.bat)\b') { return $true }
     return $false
 }
 function Remove-JsonPath {
@@ -573,7 +632,7 @@ function Clear-HexLerniSettings {
     $sources = @()
     if (Test-Path -LiteralPath $sf) { $sources += $sf }
     if (Test-Path -LiteralPath $bak) { $sources += $bak }
-    if ($sources.Count -eq 0) { return }
+    if ($sources.Count -eq 0) { return $true }
     $obj = $null
     foreach ($source in $sources) {
         try {
@@ -583,7 +642,7 @@ function Clear-HexLerniSettings {
     }
     if ($null -eq $obj) {
         Write-Warn "Could not clean Hex settings" "$sf - settings JSON unreadable"
-        return
+        return $false
     }
     try {
         $flatKeys = @($script:HexLerniSettings.Keys) + 'transcription.language'
@@ -603,8 +662,10 @@ function Clear-HexLerniSettings {
             [IO.File]::WriteAllText($sf, $json, [Text.UTF8Encoding]::new($false))
             Write-Ok "Hex settings cleaned" $sf
         }
+        return $true
     } catch {
         Write-Warn "Could not clean Hex settings" "$sf - $($_.Exception.Message)"
+        return $false
     }
 }
 
@@ -616,6 +677,8 @@ function Invoke-CheckInstallation {
     $shell = New-Object -ComObject WScript.Shell
     $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
     $startup = "$startMenu\Startup"
+    $tinyDir = "$InstallDir\tinyasr"
+    $expectedServerVbs = "$tinyDir\lerni-typist-start-server.vbs"
     $menuHexLnk = "$startMenu\Lerni Typist\Hex Dictation.lnk"
     $menuServerLnk = "$startMenu\Lerni Typist\TinyASR Server.lnk"
     $startupLnk = "$startup\lerni-typist-start-server.lnk"
@@ -653,7 +716,6 @@ function Invoke-CheckInstallation {
         }
     }
 
-    $tinyDir = "$InstallDir\tinyasr"
     $fileChecks = @(
         @{ Label = 'TinyASR server'; Path = "$tinyDir\tinyasr-server.exe" },
         @{ Label = 'TinyASR launcher'; Path = "$tinyDir\lerni-typist-start-server.bat" },
@@ -691,13 +753,19 @@ function Invoke-CheckInstallation {
         else { Write-Warn "Start Menu Hex shortcut broken" $menuHexLnk; $missing += "Hex shortcut" }
     } else { Write-Warn "Start Menu Hex shortcut missing" $menuHexLnk; $missing += "Hex shortcut" }
     if (Test-Path $menuServerLnk) {
-        try { $t = "$((($shell.CreateShortcut($menuServerLnk)).TargetPath))" } catch { $t = "" }
-        if ($t -and (Test-Path $t)) { Write-Ok "Start Menu TinyASR shortcut found" $menuServerLnk }
+        $t = Get-ShortcutTargetPath $menuServerLnk
+        if ($t -and $t -ieq $expectedServerVbs -and (Test-Path -LiteralPath $t)) { Write-Ok "Start Menu TinyASR shortcut found" $menuServerLnk }
         else { Write-Warn "Start Menu TinyASR shortcut broken" $menuServerLnk; $missing += "TinyASR shortcut" }
     } else { Write-Warn "Start Menu TinyASR shortcut missing" $menuServerLnk; $missing += "TinyASR shortcut" }
 
-    if (Test-Path $startupLnk) { Write-Ok "Starts automatically with Windows" $startupLnk }
-    else { Write-Ok "Starts manually from Start Menu" "No Startup shortcut" }
+    if (Test-Path $startupLnk) {
+        $startupTarget = Get-ShortcutTargetPath $startupLnk
+        if ($startupTarget -and $startupTarget -ieq $expectedServerVbs -and (Test-Path -LiteralPath $startupTarget)) {
+            Write-Ok "Starts automatically with Windows" $startupLnk
+        } else {
+            Write-Warn "Startup shortcut broken" $startupLnk; $missing += "Startup shortcut"
+        }
+    } else { Write-Ok "Starts manually from Start Menu" "No Startup shortcut" }
     if (Test-Path "$startup\TinyASR Server.lnk") { Write-Warn "Old Startup shortcut still present" "$startup\TinyASR Server.lnk" }
     if (Test-TinyAsrHealthy) { Write-Ok "TinyASR server is running" "http://127.0.0.1:8092/health" }
     else { Write-Detail "TinyASR server is not running right now" 2 }
@@ -711,11 +779,40 @@ function Invoke-CheckInstallation {
     }
 }
 
+function Get-OfficialHexShortcutPaths {
+    @(
+        "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hex.lnk",
+        "$env:USERPROFILE\Desktop\Hex.lnk",
+        "$env:PUBLIC\Desktop\Hex.lnk"
+    ) | Select-Object -Unique
+}
+function Test-OfficialHexShortcutOwned {
+    param([string]$Path, [string]$Root)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+        $target = "$($sc.TargetPath)"
+        if (-not $target) { return $false }
+        $fullTarget = [IO.Path]::GetFullPath($target)
+        $fullRoot = ([IO.Path]::GetFullPath($Root)).TrimEnd('\') + '\'
+        return $fullTarget.StartsWith($fullRoot, [StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+function Test-OfficialHexUninstallEntry {
+    param($Properties, [string]$KeyName, [string]$Root)
+    if (-not $Properties) { return $false }
+    $display = "$($Properties.DisplayName)"
+    $rootFull = ([IO.Path]::GetFullPath($Root)).TrimEnd('\')
+    foreach ($value in @("$($Properties.InstallLocation)", "$($Properties.UninstallString)", "$($Properties.DisplayIcon)")) {
+        if ($value -and $value.IndexOf($rootFull, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return ($display -eq 'Hex' -or $KeyName -eq 'Hex')
+}
 function Get-OfficialHexInfo {
     $root = "$env:APPDATA\hex"
-    $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hex.lnk"
-    if (-not ((Test-Path -LiteralPath "$root\install.json") -or (Test-Path -LiteralPath "$root\versions") -or (Test-Path -LiteralPath $shortcut))) { return $null }
-    [pscustomobject]@{ Root = $root; Shortcut = $shortcut }
+    $shortcuts = @(Get-OfficialHexShortcutPaths | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not ((Test-Path -LiteralPath "$root\install.json") -or (Test-Path -LiteralPath "$root\versions") -or $shortcuts.Count -gt 0)) { return $null }
+    [pscustomobject]@{ Root = $root; Shortcut = ($shortcuts | Select-Object -First 1); Shortcuts = $shortcuts }
 }
 function Remove-EmptyRegistryKeyIfUnused {
     param([string]$Key)
@@ -726,23 +823,27 @@ function Remove-EmptyRegistryKeyIfUnused {
     Remove-Item -LiteralPath $Key -Force -ErrorAction SilentlyContinue
 }
 function Remove-OfficialHexInstall {
-    param([string]$Root)
+    param(
+        [string]$Root,
+        [string[]]$PolicyKeys = $null,
+        [string[]]$UninstallRoots = $null,
+        [string[]]$RunKeys = $null
+    )
+    if ($null -eq $PolicyKeys) { $PolicyKeys = $script:AllowedHexPolicyKeys }
+    if ($null -eq $UninstallRoots) {
+        $UninstallRoots = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+        )
+    }
+    if ($null -eq $RunKeys) {
+        $RunKeys = @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")
+    }
     $failures = @()
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcutPaths = @(
-        "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Hex.lnk",
-        "$env:USERPROFILE\Desktop\Hex.lnk",
-        "$env:PUBLIC\Desktop\Hex.lnk"
-    ) | Select-Object -Unique
-    foreach ($lnk in $shortcutPaths) {
+    foreach ($lnk in @(Get-OfficialHexShortcutPaths)) {
         if (-not (Test-Path -LiteralPath $lnk)) { continue }
-        $owned = $false
-        try {
-            $sc = $shell.CreateShortcut($lnk)
-            $target = "$($sc.TargetPath)"
-            if ($target -like "$Root*" -or (($sc.Description -like '*Hex*') -and ($target -match '(?i)\\hex'))) { $owned = $true }
-        } catch { }
-        if (-not $owned) {
+        if (-not (Test-OfficialHexShortcutOwned -Path $lnk -Root $Root)) {
             Write-Warn "Shortcut not recognized as official Hex; left in place" $lnk
             continue
         }
@@ -754,7 +855,7 @@ function Remove-OfficialHexInstall {
             $failures += $lnk
         }
     }
-    foreach ($regKey in $script:AllowedHexPolicyKeys) {
+    foreach ($regKey in $PolicyKeys) {
         if (-not (Test-Path -LiteralPath $regKey)) { continue }
         try {
             Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction Stop
@@ -766,17 +867,11 @@ function Remove-OfficialHexInstall {
             $failures += $regKey
         }
     }
-    $uninstallRoots = @(
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
-        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
-        "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
-    )
-    foreach ($rootKey in $uninstallRoots) {
+    foreach ($rootKey in $UninstallRoots) {
         if (-not (Test-Path -LiteralPath $rootKey)) { continue }
         foreach ($key in @(Get-ChildItem -LiteralPath $rootKey -ErrorAction SilentlyContinue)) {
             $props = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
-            if (-not $props) { continue }
-            if ("$($props.DisplayName)" -notmatch '^Hex(\s|$)' -and "$($key.PSChildName)" -notmatch '^Hex(\s|$)') { continue }
+            if (-not (Test-OfficialHexUninstallEntry -Properties $props -KeyName "$($key.PSChildName)" -Root $Root)) { continue }
             try {
                 Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop
                 Write-Ok "Removed Hex uninstall entry" "$($props.DisplayName) ($($key.PSChildName))"
@@ -786,12 +881,13 @@ function Remove-OfficialHexInstall {
             }
         }
     }
-    foreach ($runKey in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run")) {
+    foreach ($runKey in $RunKeys) {
         if (-not (Test-Path -LiteralPath $runKey)) { continue }
         $props = Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue
         if (-not $props) { continue }
+        $rootFull = ([IO.Path]::GetFullPath($Root)).TrimEnd('\')
         foreach ($prop in @($props.PSObject.Properties)) {
-            if ($prop.Name -like 'PS*' -or "$($prop.Value)" -notlike "*$Root*") { continue }
+            if ($prop.Name -like 'PS*' -or -not "$($prop.Value)" -or "$($prop.Value)".IndexOf($rootFull, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
             try {
                 Remove-ItemProperty -LiteralPath $runKey -Name $prop.Name -ErrorAction Stop
                 Write-Ok "Removed Hex startup registry value" "$runKey\$($prop.Name)"
@@ -846,7 +942,9 @@ function Invoke-Uninstall {
     if ($officialHex) {
         Write-Host "  Official Hex is also installed:" -ForegroundColor Cyan
         Write-Host "    App folder  $($officialHex.Root)" -ForegroundColor Gray
-        if (Test-Path -LiteralPath $officialHex.Shortcut) { Write-Host "    Shortcut    $($officialHex.Shortcut)" -ForegroundColor Gray }
+        foreach ($officialShortcut in @($officialHex.Shortcuts)) {
+            Write-Host "    Shortcut    $officialShortcut" -ForegroundColor Gray
+        }
         Write-Host "  Lerni Typist did not create it; it is kept unless you confirm removal." -ForegroundColor Gray
     }
     if ($hasLerni) {
@@ -906,7 +1004,8 @@ function Invoke-Uninstall {
                 $leftovers += $menuFolder
             }
         }
-        Clear-HexLerniSettings
+        $settingsCleaned = Clear-HexLerniSettings
+        if (-not $settingsCleaned) { $leftovers += "Hex settings cleanup" }
         $policyMarkers = @()
         foreach ($root in $candidateDirs) {
             $markerFile = Join-Path $root 'lerni-typist-policy.txt'
@@ -1047,8 +1146,8 @@ function Invoke-StopTinyAsrServer {
 # ──────────────────────────────────────────────
 # Main menu: install / check / uninstall / server status / stop server
 # ──────────────────────────────────────────────
-try { $InstallDir = [IO.Path]::GetFullPath($InstallDir) } catch { }
-if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
+function Resolve-InstalledDir {
+    param([string]$Fallback)
     $inferredDir = Get-InstalledDirFromShortcut
     if (-not $inferredDir -and (Test-Path -LiteralPath $script:InstallRootPointer)) {
         try {
@@ -1056,7 +1155,12 @@ if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
             if ($pointerDir) { $inferredDir = $pointerDir }
         } catch { }
     }
-    if ($inferredDir -and (Test-Path $inferredDir)) { $InstallDir = $inferredDir }
+    if ($inferredDir -and (Test-Path -LiteralPath $inferredDir)) { return $inferredDir }
+    return $Fallback
+}
+try { $InstallDir = [IO.Path]::GetFullPath($InstallDir) } catch { }
+if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
+    $InstallDir = Resolve-InstalledDir -Fallback $InstallDir
 }
 Show-Banner
 while ($true) {
@@ -1084,6 +1188,10 @@ while ($true) {
     }
     if ($mode -eq "uninstall") {
         Invoke-Uninstall
+        if (-not $PSBoundParameters.ContainsKey('InstallDir')) {
+            $InstallDir = Resolve-InstalledDir -Fallback "$env:LOCALAPPDATA\lerni-typist"
+            try { $InstallDir = [IO.Path]::GetFullPath($InstallDir) } catch { }
+        }
         if (Wait-ReturnOrExit) { continue }
         exit 0
     }
@@ -1145,6 +1253,7 @@ try {
 } catch {
     Write-Warn "Could not save install folder location" "$($script:InstallRootPointer) - $($_.Exception.Message)"
 }
+$checksumFile = "$InstallDir\lerni-typist-checksums.json"
 $oldInstall = "$env:LOCALAPPDATA\hex-tinyasr"
 if ($oldInstall -ne $InstallDir -and (Test-Path "$oldInstall\hex\hex.exe")) {
     Write-Warn "Old Lerni Typist folder found (no longer used; safe to delete)" $oldInstall
@@ -1312,6 +1421,7 @@ $ghHeaders = @{ 'User-Agent' = 'lerni-typist-setup' }
 $release = $null
 $serverAsset = $null
 $releaseError = ""
+$tinyasrServerPath = "$InstallDir\tinyasr\tinyasr-server.exe"
 try {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/tikhomirov/tinyasr-server/releases/latest" -Headers $ghHeaders -TimeoutSec 30
     $serverAsset = $release.assets | Where-Object { $_.name -eq 'tinyasr-server-windows-x86_64.exe' } | Select-Object -First 1
@@ -1319,16 +1429,23 @@ try {
     $releaseError = $_.Exception.Message
 }
 if (-not $serverAsset -or "$($serverAsset.digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') {
-    $detail = if ($releaseError) { " ($releaseError)" } else { "" }
-    throw "Could not verify the latest TinyASR server download: missing SHA-256 digest from GitHub$detail. Check your internet connection and run setup again."
+    if (Test-SavedFileCurrent -MetadataPath $checksumFile -Name 'tinyasr-server.exe' -Path $tinyasrServerPath) {
+        Write-Ok "Using existing TinyASR server verified by saved checksum" $tinyasrServerPath
+        $serverKept = $true
+        $serverSha = ""
+    } else {
+        $detail = if ($releaseError) { " ($releaseError)" } else { "" }
+        throw "Could not verify the latest TinyASR server download: missing SHA-256 digest from GitHub$detail. Check your internet connection and run setup again."
+    }
+} else {
+    $serverUrl = $serverAsset.browser_download_url
+    Assert-True ($serverUrl -match '^https://') "TinyASR server download URL is not HTTPS"
+    $serverSha = $serverAsset.digest.Substring(7)
+    $serverSize = [long]$serverAsset.size
+    $serverTag = if ($release.tag_name) { $release.tag_name } else { "" }
+    $serverKept = Resolve-ExistingOrDownload -Label "TinyASR server" -OutPath $tinyasrServerPath -Url $serverUrl -ExpectedSha256 $serverSha -ExpectedSize $serverSize -CurrentVersion $serverTag
+    Save-FileChecksum -MetadataPath $checksumFile -Name 'tinyasr-server.exe' -Path $tinyasrServerPath
 }
-$serverUrl = $serverAsset.browser_download_url
-Assert-True ($serverUrl -match '^https://') "TinyASR server download URL is not HTTPS"
-$serverSha = $serverAsset.digest.Substring(7)
-$serverSize = [long]$serverAsset.size
-$serverTag = if ($release.tag_name) { $release.tag_name } else { "" }
-$tinyasrServerPath = "$InstallDir\tinyasr\tinyasr-server.exe"
-$serverKept = Resolve-ExistingOrDownload -Label "TinyASR server" -OutPath $tinyasrServerPath -Url $serverUrl -ExpectedSha256 $serverSha -ExpectedSize $serverSize -CurrentVersion $serverTag
 
 # Models from dkaraush/tinyasr: contents API gives size + git blob SHA-1.
 $modelInfo = @{}
@@ -1336,14 +1453,24 @@ try {
     $listing = Invoke-RestMethod -Uri "https://api.github.com/repos/dkaraush/tinyasr/contents/models" -Headers $ghHeaders -TimeoutSec 30
     foreach ($f in $listing) { $modelInfo[$f.name] = $f }
 } catch {
-    Write-Warn "Could not read TinyASR model info; downloads will not be checksum-verified" $_.Exception.Message
+    Write-Warn "Could not read TinyASR model info; using saved checksums when available" $_.Exception.Message
 }
 $modelBase = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models"
 $vadPath = "$InstallDir\tinyasr\models\silero_vad.onnx.gz"
 $info = $modelInfo["silero_vad.onnx.gz"]
 $vadSha = if ($info) { $info.sha } else { "" }
 $vadSize = if ($info) { [long]$info.size } else { 0 }
-$vadKept = Resolve-ExistingOrDownload -Label "Silero VAD" -OutPath $vadPath -Url "$modelBase/silero_vad.onnx.gz" -ExpectedGitSha1 $vadSha -ExpectedSize $vadSize
+if (-not $vadSha) {
+    if (Test-SavedFileCurrent -MetadataPath $checksumFile -Name 'silero_vad.onnx.gz' -Path $vadPath) {
+        Write-Ok "Using existing Silero VAD verified by saved checksum" $vadPath
+        $vadKept = $true
+    } else {
+        throw "Could not verify the Silero VAD download: missing checksum metadata from GitHub. Check your internet connection and run setup again."
+    }
+} else {
+    $vadKept = Resolve-ExistingOrDownload -Label "Silero VAD" -OutPath $vadPath -Url "$modelBase/silero_vad.onnx.gz" -ExpectedGitSha1 $vadSha -ExpectedSize $vadSize
+    Save-FileChecksum -MetadataPath $checksumFile -Name 'silero_vad.onnx.gz' -Path $vadPath
+}
 foreach ($f in @($tinyasrServerPath, $vadPath)) {
     Assert-True ((Test-Path $f) -and (Get-Item $f).Length -gt 0) "Missing or empty: $f"
 }
@@ -1457,7 +1584,17 @@ $modelPackPath = "$InstallDir\tinyasr\models\$langPack"
 $info = $modelInfo[$langPack]
 $modelSha = if ($info) { $info.sha } else { "" }
 $modelSize = if ($info) { [long]$info.size } else { 0 }
-$modelKept = Resolve-ExistingOrDownload -Label "$langName voice model" -OutPath $modelPackPath -Url "$modelBase/$langPack" -ExpectedGitSha1 $modelSha -ExpectedSize $modelSize
+if (-not $modelSha) {
+    if (Test-SavedFileCurrent -MetadataPath $checksumFile -Name $langPack -Path $modelPackPath) {
+        Write-Ok "Existing $langName voice model verified by saved checksum" $modelPackPath
+        $modelKept = $true
+    } else {
+        throw "Could not verify the $langName voice model download: missing checksum metadata from GitHub. Check your internet connection and run setup again."
+    }
+} else {
+    $modelKept = Resolve-ExistingOrDownload -Label "$langName voice model" -OutPath $modelPackPath -Url "$modelBase/$langPack" -ExpectedGitSha1 $modelSha -ExpectedSize $modelSize
+    Save-FileChecksum -MetadataPath $checksumFile -Name $langPack -Path $modelPackPath
+}
 Assert-True ((Test-Path $modelPackPath) -and (Get-Item $modelPackPath).Length -gt 0) "Missing or empty model pack: $langPack"
 $otherPacks = @(Get-ChildItem "$InstallDir\tinyasr\models" -Filter '*.tzf.gz' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $langPack })
 if ($otherPacks.Count -gt 0) {
@@ -1486,6 +1623,20 @@ For Each arg In WScript.Arguments
     If arg = "--selftest" Then WScript.Quit 0
 Next
 scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+Function HasTinyAsrProcess()
+    HasTinyAsrProcess = False
+    On Error Resume Next
+    Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+    Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name = 'tinyasr-server.exe'")
+    If Err.Number = 0 Then
+        For Each p In procs
+            HasTinyAsrProcess = True
+            Exit For
+        Next
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
 Function IsHealthy()
     IsHealthy = False
     On Error Resume Next
@@ -1493,7 +1644,7 @@ Function IsHealthy()
     http.Open "GET", "http://127.0.0.1:8092/health", False
     http.Send
     If Err.Number = 0 Then
-        If http.Status = 200 Then IsHealthy = True
+        If http.Status = 200 Then IsHealthy = HasTinyAsrProcess()
     End If
     Err.Clear
     On Error GoTo 0
