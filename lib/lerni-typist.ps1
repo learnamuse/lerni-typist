@@ -45,6 +45,10 @@ trap {
     exit 1
 }
 
+if ($HexChannel -eq 'stable') {
+    throw "Hex stable does not include Remote Dictation. Lerni Typist needs the default dev channel."
+}
+
 try { $Host.UI.RawUI.WindowTitle = "Lerni Typist Setup" } catch { }
 
 $script:StepNo = 0
@@ -274,7 +278,26 @@ function Download-File {
     if (Test-Path $partial) { Remove-Item $partial -Force }
     $fileName = Split-Path $OutPath -Leaf
     Write-Detail "Downloading $fileName" 2
-    $wc = [System.Net.WebClient]::new()
+    if (-not ('LerniWebClient' -as [type])) {
+        $webClientCode = @"
+public class LerniWebClient : System.Net.WebClient {
+    public int TimeoutMs { get; set; }
+    protected override System.Net.WebRequest GetWebRequest(System.Uri address) {
+        System.Net.WebRequest request = base.GetWebRequest(address);
+        System.Net.HttpWebRequest http = request as System.Net.HttpWebRequest;
+        if (http != null) { http.Timeout = TimeoutMs; http.ReadWriteTimeout = TimeoutMs; }
+        return request;
+    }
+}
+"@
+        if ($PSVersionTable.PSVersion.Major -ge 6) {
+            Add-Type -TypeDefinition $webClientCode -IgnoreWarnings
+        } else {
+            Add-Type -TypeDefinition $webClientCode
+        }
+    }
+    $wc = New-Object LerniWebClient
+    $wc.TimeoutMs = 30000
     $in = $null; $out = $null; $completed = $false
     try {
         $in = $wc.OpenRead($Url)
@@ -390,6 +413,26 @@ function Resolve-ExistingOrDownload {
 }
 
 function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path | Out-Null } }
+function Get-Port8092OwnerPid {
+    try {
+        $conn = Get-NetTCPConnection -LocalPort 8092 -State Listen -ErrorAction Stop | Select-Object -First 1
+        if ($conn) { return [int]$conn.OwningProcess }
+    } catch { }
+    return $null
+}
+function Test-TinyAsrHealthy {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8092/health' -TimeoutSec 2 -ErrorAction Stop
+        return ($r.StatusCode -eq 200)
+    } catch { return $false }
+}
+function Start-TinyAsrBackground {
+    param([string]$VbsPath, [switch]$Quiet)
+    $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $argList = @('//nologo', "`"$VbsPath`"")
+    if ($Quiet) { $argList += '--quiet' }
+    Start-Process -FilePath $wscript -ArgumentList $argList -WindowStyle Hidden | Out-Null
+}
 
 # ──────────────────────────────────────────────
 # 1. Pre-flight: Hex must be closed (it rewrites settings.json on exit)
@@ -400,6 +443,32 @@ if (Get-Process -Name hex -ErrorAction SilentlyContinue) {
     throw "Hex is running. Quit Hex from the tray, then re-run this script."
 }
 Write-Ok "Hex is not running"
+
+$serverWasRunning = $false
+$installRoot = ([IO.Path]::GetFullPath($InstallDir)).TrimEnd('\') + '\'
+foreach ($p in @(Get-Process -Name 'tinyasr-server' -ErrorAction SilentlyContinue)) {
+    $procPath = $null
+    try { $procPath = $p.Path } catch { }
+    if ($procPath) { try { $procPath = [IO.Path]::GetFullPath($procPath) } catch { } }
+    if ($procPath -and $procPath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        $serverWasRunning = $true
+        try {
+            Stop-Process -Id $p.Id -Force -ErrorAction Stop
+            if (-not $p.WaitForExit(5000)) { throw "Timed out stopping process" }
+        } catch { throw "Could not stop the running TinyASR Server. Close it in Task Manager and re-run setup. $($_.Exception.Message)" }
+    }
+}
+for ($i = 0; $i -lt 20; $i++) {
+    if (-not (Get-Port8092OwnerPid)) { break }
+    Start-Sleep -Milliseconds 250
+}
+$portPid = Get-Port8092OwnerPid
+if ($portPid) { throw "Port 8092 is already in use by another program (PID $portPid). Close it and re-run setup." }
+if ($serverWasRunning) {
+    Write-Ok "Stopped old TinyASR Server for update" "It will be started again after setup"
+} else {
+    Write-Ok "Port 8092 is free"
+}
 
 Ensure-Dir $InstallDir
 Ensure-Dir "$InstallDir\hex"
@@ -469,7 +538,10 @@ if (-not $foundHex -and -not $existingVer) {
         $officialVer = (Get-Content "$appDataHex\current-version" -Raw).Trim()
         $officialExe = Join-Path $appDataHex "versions\$officialVer\hex.exe"
         if (-not (Test-Path $officialExe)) {
-            $latestDir = Get-ChildItem "$appDataHex\versions" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+            $latestDir = $null
+            foreach ($d in @(Get-ChildItem "$appDataHex\versions" -Directory -ErrorAction SilentlyContinue)) {
+                if (-not $latestDir -or (Test-VersionOlder $latestDir.Name $d.Name)) { $latestDir = $d }
+            }
             if ($latestDir) { $officialExe = Join-Path $latestDir.FullName 'hex.exe'; $officialVer = $latestDir.Name }
         }
         $officialCli = Join-Path $appDataHex 'bin\hex.com'
@@ -717,18 +789,68 @@ if ($otherPacks.Count -gt 0) {
 Write-Ok "$langName voice model ready" "Pack: $langPack"
 
 # ──────────────────────────────────────────────
-# 6. Write TinyASR server launcher (.bat)
+# 6. Write TinyASR server launchers (visible bat + hidden vbs)
 # ──────────────────────────────────────────────
 Start-Step "Set up TinyASR launcher"
 $serverBat = @"
 @echo off
-set TINYASR_MODEL_DIR=%~dp0models
-set TINYASR_ASR_FILE=$langPack
-set TINYASR_LANG=$langCode
-set PORT=8092
-"%~dp0tinyasr-server.exe"
+set "TINYASR_MODEL_DIR=%~dp0models"
+set "TINYASR_ASR_FILE=$langPack"
+set "TINYASR_LANG=$langCode"
+set "PORT=8092"
+"%~dp0tinyasr-server.exe" > "%~dp0lerni-typist-server.log" 2>&1
 "@
-$batPath = "$InstallDir\tinyasr\start-server.bat"
+$serverHiddenTemplate = @'
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set shell = CreateObject("WScript.Shell")
+quiet = False
+For Each arg In WScript.Arguments
+    If arg = "--quiet" Then quiet = True
+    If arg = "--selftest" Then WScript.Quit 0
+Next
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+Function IsHealthy()
+    IsHealthy = False
+    On Error Resume Next
+    Set http = CreateObject("MSXML2.XMLHTTP")
+    http.Open "GET", "http://127.0.0.1:8092/health", False
+    http.Send
+    If Err.Number = 0 Then
+        If http.Status = 200 Then IsHealthy = True
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+If IsHealthy() Then WScript.Quit 0
+Set env = shell.Environment("Process")
+env("TINYASR_MODEL_DIR") = scriptDir & "\models"
+env("TINYASR_ASR_FILE") = "__PACK__"
+env("TINYASR_LANG") = "__LANG__"
+env("PORT") = "8092"
+On Error Resume Next
+shell.Run """" & scriptDir & "\tinyasr-server.exe""", 0, False
+runErr = Err.Number
+Err.Clear
+On Error GoTo 0
+If runErr = 0 Then
+    For i = 1 To 30
+        WScript.Sleep 500
+        If IsHealthy() Then WScript.Quit 0
+    Next
+End If
+On Error Resume Next
+Set log = fso.OpenTextFile(scriptDir & "\lerni-typist-server.log", 8, True)
+log.WriteLine Now & " - TinyASR Server did not answer at http://127.0.0.1:8092/health"
+log.Close
+If Not quiet Then shell.Popup "TinyASR Server did not start." & vbCrLf & "Check the log: " & scriptDir & "\lerni-typist-server.log", 10, "Lerni Typist", 48
+Err.Clear
+On Error GoTo 0
+WScript.Quit 1
+'@
+$serverHidden = $serverHiddenTemplate.Replace('__PACK__', $langPack).Replace('__LANG__', $langCode)
+$batPath = "$InstallDir\tinyasr\lerni-typist-start-server.bat"
+$vbsPath = "$InstallDir\tinyasr\lerni-typist-start-server.vbs"
+$legacyBatPath = "$InstallDir\tinyasr\start-server.bat"
 $newBatText = ($serverBat -replace "`r`n", "`n").Trim()
 $launcherUpdated = $true
 if (Test-Path $batPath) {
@@ -738,24 +860,51 @@ if (Test-Path $batPath) {
         $launcherUpdated = $false
         Write-Ok "TinyASR launcher is already up to date" "Pack $langPack | Language $langCode"
     } else {
-        $oldLang = [regex]::Match($oldBatText, '(?m)^set TINYASR_LANG=([^\r\n]+)').Groups[1].Value
-        $oldPack = [regex]::Match($oldBatText, '(?m)^set TINYASR_ASR_FILE=([^\r\n]+)').Groups[1].Value
-        $oldPort = [regex]::Match($oldBatText, '(?m)^set PORT=([^\r\n]+)').Groups[1].Value
-        Write-Warn "Older TinyASR launcher found; backing it up and updating" "Old: pack $oldPack, language $oldLang, port $oldPort | New: pack $langPack, language $langCode | Backup: start-server.bat.bak"
+        $oldLang = [regex]::Match($oldBatText, '(?m)^set "?TINYASR_LANG="?([^"\r\n]+)').Groups[1].Value
+        $oldPack = [regex]::Match($oldBatText, '(?m)^set "?TINYASR_ASR_FILE="?([^"\r\n]+)').Groups[1].Value
+        $oldPort = [regex]::Match($oldBatText, '(?m)^set "?PORT="?([^"\r\n]+)').Groups[1].Value
+        Write-Warn "Older TinyASR launcher found; backing it up and updating" "Old: pack $oldPack, language $oldLang, port $oldPort | New: pack $langPack, language $langCode | Backup: lerni-typist-start-server.bat.bak"
         Copy-Item $batPath "$batPath.bak" -Force
     }
 }
 if ($launcherUpdated) {
     Set-Content -Path $batPath -Value $serverBat -Encoding ascii
 }
+$newVbsText = ($serverHidden -replace "`r`n", "`n").Trim()
+$hiddenUpdated = $true
+if (Test-Path $vbsPath) {
+    $oldVbs = Get-Content $vbsPath -Raw
+    if (("$oldVbs" -replace "`r`n", "`n").Trim() -eq $newVbsText) {
+        $hiddenUpdated = $false
+    } else {
+        Copy-Item $vbsPath "$vbsPath.bak" -Force
+        Write-Warn "Older background launcher found; backing it up and updating" "Backup: lerni-typist-start-server.vbs.bak"
+    }
+}
+if ($hiddenUpdated) {
+    Set-Content -Path $vbsPath -Value $serverHidden -Encoding ascii
+}
+try {
+    & (Join-Path $env:SystemRoot 'System32\cscript.exe') //nologo $vbsPath --selftest 2>&1 | Out-Null
+    $wshOk = ($LASTEXITCODE -eq 0)
+} catch { $wshOk = $false }
+Assert-True $wshOk "Windows Script Host is unavailable or disabled; cannot run the background server launcher"
 $batText = Get-Content $batPath -Raw
+$vbsText = Get-Content $vbsPath -Raw
 Assert-True (
     $batText -match 'PORT=8092' -and
     $batText -match 'TINYASR_MODEL_DIR=%~dp0models' -and
     $batText -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
     $batText -match "TINYASR_LANG=$langCode"
-) "start-server.bat content wrong"
-if ($launcherUpdated) { Write-Ok "TinyASR launcher ready" "Pack $langPack | Language $langCode" }
+) "server launcher content wrong"
+Assert-True (
+    $vbsText -match 'tinyasr-server\.exe' -and
+    $vbsText -match '0, False' -and
+    $vbsText -match 'health' -and
+    $vbsText -match "TINYASR_ASR_FILE.*$([regex]::Escape($langPack))" -and
+    $vbsText -match "TINYASR_LANG.*$langCode"
+) "background launcher content wrong"
+if ($launcherUpdated -or $hiddenUpdated) { Write-Ok "TinyASR launcher ready" "Pack $langPack | Language $langCode - runs in background" }
 
 # ──────────────────────────────────────────────
 # 7. Write Hex settings (Remote Dictation → TinyASR)
@@ -779,7 +928,7 @@ $settings = [ordered]@{
 $merged = [pscustomobject]@{}
 $changedSettings = @()
 if (Test-Path $settingsFile) {
-    Copy-Item $settingsFile "$settingsFile.bak" -Force
+    if (-not (Test-Path "$settingsFile.bak")) { Copy-Item $settingsFile "$settingsFile.bak" -Force }
     try {
         $existing = Get-Content $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($null -eq $existing -or $existing -isnot [System.Management.Automation.PSCustomObject]) { throw "settings.json root is not a JSON object" }
@@ -822,12 +971,35 @@ Write-Ok "Hex settings saved" "$settingsFile - valid JSON, no BOM, $($settings.C
 # ──────────────────────────────────────────────
 # 8. Create Start Menu + Startup shortcuts
 # ──────────────────────────────────────────────
-Start-Step "Create Start Menu shortcuts"
+Start-Step "Set up shortcuts and startup"
 $shell = New-Object -ComObject WScript.Shell
 $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $startup = "$startMenu\Startup"
 Ensure-Dir "$startMenu\Lerni Typist"
 Ensure-Dir $startup
+$startupShortcutPath = "$startup\lerni-typist-start-server.lnk"
+$legacyStartupShortcut = "$startup\TinyASR Server.lnk"
+$startMenuServerShortcut = "$startMenu\Lerni Typist\TinyASR Server.lnk"
+
+$startAtLogin = $true
+if (-not (Test-Path $startupShortcutPath) -and -not (Test-Path $legacyStartupShortcut) -and (Test-Path $startMenuServerShortcut)) {
+    $startAtLogin = $false
+}
+$defaultLabel = if ($startAtLogin) { "[Y/n]" } else { "[y/N]" }
+for ($try = 0; $try -lt 3; $try++) {
+    $answer = ""
+    try { $answer = Read-Host "  Start TinyASR Server automatically when Windows starts? $defaultLabel" } catch { break }
+    $a = "$answer".Trim().ToLowerInvariant()
+    if (-not $a) { break }
+    if ($a -match '^(y|yes)$') { $startAtLogin = $true; break }
+    if ($a -match '^(n|no)$') { $startAtLogin = $false; break }
+    Write-Host "  Please answer y or n." -ForegroundColor Yellow
+}
+if ($startAtLogin) {
+    Write-Ok "TinyASR Server will start automatically at login" "Runs in the background - no window to keep open"
+} else {
+    Write-Ok "TinyASR Server will start manually" "Use the 'TinyASR Server' Start Menu shortcut"
+}
 
 $shortcutDefs = @(
     [pscustomobject]@{
@@ -839,22 +1011,24 @@ $shortcutDefs = @(
         WindowStyle = 1
     },
     [pscustomobject]@{
-        Path = "$startMenu\Lerni Typist\TinyASR Server.lnk"
-        Target = "$InstallDir\tinyasr\start-server.bat"
+        Path = $startMenuServerShortcut
+        Target = $vbsPath
         Arguments = ''
         WorkingDirectory = "$InstallDir\tinyasr"
-        Description = "Start TinyASR transcription server (keep running for dictation)"
+        Description = "Start TinyASR transcription server in the background"
         WindowStyle = 1
-    },
-    [pscustomobject]@{
-        Path = "$startup\TinyASR Server.lnk"
-        Target = "$InstallDir\tinyasr\start-server.bat"
-        Arguments = ''
-        WorkingDirectory = "$InstallDir\tinyasr"
-        Description = "TinyASR transcription server (Hex backend)"
-        WindowStyle = 7  # minimized
     }
 )
+if ($startAtLogin) {
+    $shortcutDefs += [pscustomobject]@{
+        Path = $startupShortcutPath
+        Target = $vbsPath
+        Arguments = ''
+        WorkingDirectory = "$InstallDir\tinyasr"
+        Description = "Lerni Typist TinyASR server (runs in background)"
+        WindowStyle = 7
+    }
+}
 foreach ($def in $shortcutDefs) {
     if (Test-Path $def.Path) {
         $oldSc = $shell.CreateShortcut($def.Path)
@@ -879,7 +1053,38 @@ foreach ($def in $shortcutDefs) {
     Assert-True ([bool]$saved.TargetPath -and (Test-Path $saved.TargetPath)) "Shortcut target missing for $($def.Path) -> '$($saved.TargetPath)'"
     Assert-True ($saved.WindowStyle -eq $def.WindowStyle) "Shortcut window style wrong for $($def.Path)"
 }
-Write-Ok "Start Menu and Startup shortcuts ready" "Auto-start TinyASR server at login"
+
+# New shortcuts are verified; now remove/replace old startup and launcher files.
+if (-not $startAtLogin -and (Test-Path $startupShortcutPath)) {
+    Remove-Item $startupShortcutPath -Force
+    Write-Ok "Automatic startup turned off" "Startup shortcut removed"
+}
+if (Test-Path $legacyStartupShortcut) {
+    $legacyTarget = ""
+    $legacyDescription = ""
+    try {
+        $legacySc = $shell.CreateShortcut($legacyStartupShortcut)
+        $legacyTarget = "$($legacySc.TargetPath)"
+        $legacyDescription = "$($legacySc.Description)"
+    } catch { }
+    if (-not $legacyTarget -or $legacyTarget -like "$InstallDir*" -or $legacyTarget -like '*start-server.bat' -or $legacyDescription -like '*TinyASR*') {
+        Remove-Item $legacyStartupShortcut -Force
+        Write-Ok "Old Startup shortcut removed" $legacyStartupShortcut
+    } else {
+        Write-Warn "Old Startup shortcut left in place (not recognized as Lerni Typist)" $legacyStartupShortcut
+    }
+}
+if (Test-Path $legacyBatPath) {
+    Copy-Item $legacyBatPath "$legacyBatPath.bak" -Force
+    Remove-Item $legacyBatPath -Force
+    Write-Ok "Old server launcher retired" "Backup: start-server.bat.bak"
+}
+if ($startAtLogin) {
+    Write-Ok "Shortcuts ready" "Start Menu + automatic server start at login"
+} else {
+    Assert-True (-not (Test-Path $startupShortcutPath)) "Startup shortcut still present in manual mode"
+    Write-Ok "Shortcuts ready" "Start Menu shortcuts (server starts manually)"
+}
 
 # ──────────────────────────────────────────────
 # 9. Optional: disable Hex auto-updates (prompts unless -DisableUpdates)
@@ -915,7 +1120,7 @@ if ($existingUpdatePolicy) {
             [Security.Principal.WindowsBuiltInRole]::Administrator)
         $key = if ($isAdmin) { "HKLM:\SOFTWARE\Policies\Anomaly\Hex" } else { "HKCU:\SOFTWARE\Policies\Anomaly\Hex" }
         if (-not $isAdmin) {
-            Write-Warn "Not running as Administrator; the system-wide update policy may not be writable" "HKCU\SOFTWARE\Policies is usually protected; run setup as Administrator to write HKLM."
+            Write-Warn "Not running as Administrator; auto-updates may stay enabled" "HKCU\SOFTWARE\Policies is usually protected; an administrator can disable updates for this PC under HKLM."
         }
         try {
             if (-not (Test-Path -Path $key)) { New-Item -Path $key -Force -ErrorAction Stop | Out-Null }
@@ -924,7 +1129,12 @@ if ($existingUpdatePolicy) {
             Assert-True ($val -eq 1) "DisableUpdates value not found in $key after write"
             Write-Ok "Hex auto-updates disabled" $key
         } catch {
-            Write-Warn "Could not disable auto-updates" "$key - $($_.Exception.Message). Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+            $note = if ($useExistingHex -and $foundHex -and $foundHex.Source -eq 'installed') {
+                "Installed Hex can still update itself; an administrator can disable updates for this PC."
+            } else {
+                "Portable hex.exe has no install receipt to auto-update from; skipping is fine."
+            }
+            Write-Warn "Could not disable auto-updates" "$key - $($_.Exception.Message). $note"
         }
     }
 }
@@ -940,6 +1150,7 @@ $expectedFiles = @(
     $modelPackPath,
     $vadPath,
     $batPath,
+    $vbsPath,
     $settingsFile
 )
 foreach ($f in $expectedFiles) {
@@ -959,7 +1170,7 @@ if (-not $vadKept -and $vadSha) {
 if (-not $modelKept -and $modelSha) {
     Assert-True ((Get-ExistingFileState -Path $modelPackPath -ExpectedGitSha1 $modelSha).State -eq 'Current') "Model pack failed final checksum check"
 }
-Write-Ok "Install files present and verified" "$($expectedFiles.Count) required files; checksums verified"
+Write-Ok "Install files present and verified" "$($expectedFiles.Count) required files; checksums verified where available"
 
 $finalHexRaw = & $hexCliPath --version 2>$null
 Assert-True ($LASTEXITCODE -eq 0) "Hex CLI failed to start at final check (exit $LASTEXITCODE)"
@@ -987,15 +1198,40 @@ Assert-True (
     $finalBat -match 'PORT=8092' -and
     $finalBat -match "TINYASR_ASR_FILE=$([regex]::Escape($langPack))" -and
     $finalBat -match "TINYASR_LANG=$langCode"
-) "start-server.bat does not match selected language/pack"
-Write-Ok "TinyASR launcher is ready" "$langPack / $langCode on port 8092"
+) "TinyASR launcher does not match selected language/pack"
+$finalVbs = Get-Content $vbsPath -Raw
+Assert-True (
+    $finalVbs -match 'tinyasr-server\.exe' -and
+    $finalVbs -match '0, False' -and
+    $finalVbs -match 'health' -and
+    $finalVbs -match "TINYASR_ASR_FILE.*$([regex]::Escape($langPack))" -and
+    $finalVbs -match "TINYASR_LANG.*$langCode"
+) "background launcher content wrong"
+Write-Ok "TinyASR launcher is ready" "$langPack / $langCode on port 8092 - runs in background"
 foreach ($def in $shortcutDefs) {
     Assert-True (Test-Path $def.Path) "Shortcut missing at final check: $($def.Path)"
     $saved = $shell.CreateShortcut($def.Path)
     Assert-True ($saved.TargetPath -eq $def.Target -and "$($saved.Arguments)" -eq $def.Arguments) "Shortcut target wrong at final check: $($def.Path)"
     Assert-True (Test-Path $saved.TargetPath) "Shortcut target missing at final check: $($def.Path)"
 }
-Write-Ok "All 3 shortcuts verified (Start Menu + Startup)"
+if ($startAtLogin) {
+    Write-Ok "Shortcuts verified" "Start Menu + automatic server start at login"
+} else {
+    Write-Ok "Shortcuts verified" "Start Menu (server starts manually)"
+}
+if ($startAtLogin -or $serverWasRunning) {
+    Start-TinyAsrBackground -VbsPath $vbsPath -Quiet
+    $healthy = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        if (Test-TinyAsrHealthy) { $healthy = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($healthy) {
+        Write-Ok "TinyASR Server is running in the background" "http://127.0.0.1:8092/health"
+    } else {
+        Write-Warn "TinyASR Server did not answer on port 8092 yet" "Run 'TinyASR Server' from the Start Menu or check lerni-typist-server.log"
+    }
+}
 if ($script:WarnCount -gt 0) {
     Write-Host "  $($script:WarnCount) warning(s) above - review before relying on this install." -ForegroundColor Yellow
 }
@@ -1008,7 +1244,13 @@ Write-Host ("  |" + (" " + $boxTitle).PadRight($inner) + "|") -ForegroundColor G
 Write-Host ("  +" + ("-" * $inner) + "+") -ForegroundColor Green
 Write-Host ""
 Write-Host "  How to use" -ForegroundColor Yellow
-Write-Host "    1. Run 'TinyASR Server' from the Start Menu now (it also starts at login)" -ForegroundColor Gray
+if ($startAtLogin) {
+    Write-Host "    1. TinyASR Server starts automatically in the background at login" -ForegroundColor Gray
+    Write-Host "       (run 'TinyASR Server' from the Start Menu to start it now)" -ForegroundColor DarkGray
+} else {
+    Write-Host "    1. Run 'TinyASR Server' from the Start Menu before dictating" -ForegroundColor Gray
+    Write-Host "       (it runs in the background - no window to keep open)" -ForegroundColor DarkGray
+}
 Write-Host "    2. Run 'Hex Dictation' from the Start Menu" -ForegroundColor Gray
 Write-Host "    3. Hold left Alt, speak, release -> text pastes at your cursor" -ForegroundColor Gray
 Write-Host ""

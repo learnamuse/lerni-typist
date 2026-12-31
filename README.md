@@ -6,7 +6,7 @@ Local voice dictation for Windows. Hold `Alt`, speak, release — text pastes at
 
 1. Download [`SETUP.bat`](https://raw.githubusercontent.com/learnamuse/lerni-typist/main/SETUP.bat) (right-click → Save link as).
 2. Double-click it. If Windows SmartScreen warns, click **More info → Run anyway**.
-3. Watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Press `y` when asked whether to disable Hex auto-updates.
+3. Watch each step print `[OK]` or `[!]`. Pick your dictation language (code like `en`, `ru`, `de`; default `en`) after the TinyASR server downloads. Choose whether TinyASR Server starts automatically with Windows or only when you open it. Press `y` when asked whether to disable Hex auto-updates.
 
 The launcher runs `lib/lerni-typist.ps1` next to it, or downloads that script from this repo if you saved only `SETUP.bat`.
 
@@ -14,7 +14,8 @@ The launcher runs `lib/lerni-typist.ps1` next to it, or downloads that script fr
 
 - Hex dev build (portable) + TinyASR server + VAD to `%LOCALAPPDATA%\lerni-typist`
 - Start Menu folder **Lerni Typist** with **Hex Dictation** and **TinyASR Server** shortcuts
-- TinyASR server auto-start at login (Startup folder, minimized)
+- TinyASR server runs hidden in the background (no terminal window to keep open); choose automatic start at login or manual start from the Start Menu
+- Background launcher files and Startup entry named `lerni-typist-start-server`; the running server process is `tinyasr-server.exe`
 - Hex settings merged and backed up to `%APPDATA%\hex\settings.json.bak`
 
 ## Options
@@ -22,10 +23,11 @@ The launcher runs `lib/lerni-typist.ps1` next to it, or downloads that script fr
 ```powershell
 .\SETUP.bat -DisableUpdates        # skip the auto-update prompt, answer yes
 .\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-.\SETUP.bat -HexChannel stable     # default: dev (stable lacks Remote Dictation)
 ```
 
-Run as Administrator if you want auto-updates disabled via the HKLM policy key. Without elevation the step warns and continues.
+`-HexChannel stable` is not supported because stable Hex lacks Remote Dictation.
+
+If you are not running as Administrator, setup warns and continues; auto-updates may stay enabled. Ask an administrator to disable updates for this PC if needed. Avoid running the whole setup as a different Administrator account, because per-user files would install into that account's profile.
 
 ## Update / reinstall
 
