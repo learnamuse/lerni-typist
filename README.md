@@ -50,6 +50,15 @@ Hold **left Alt**, speak, and release. Your speech is transcribed locally and pa
 9. Decide whether to disable Hex auto-updates. This is recommended for a stable setup; Administrator permission is required to apply the machine-wide policy.
 10. Wait for the final check. When it says setup is complete, use **Hex Dictation** from the Start Menu, then hold **left Alt**, speak, and release.
 
+### 🔁 After a restart
+
+TinyASR Server must be running for dictation to work, and it may stop when Windows restarts.
+
+- If you chose automatic start, wait a few seconds after signing in; the server starts in the background.
+- If you chose manual start, open **Lerni Typist → TinyASR Server** from the Start Menu and wait a few seconds.
+- Then open **Lerni Typist → Hex Dictation** from the Start Menu.
+- If dictation does nothing, run `SETUP.bat`, choose **2 Check installation**, and make sure the TinyASR server is running.
+
 ### 🧭 Main menu
 
 Run `SETUP.bat` again at any time. The menu has five choices:
@@ -138,6 +147,15 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 9. Choisissez si vous désactivez les mises à jour automatiques de Hex (recommandé ; nécessite Administrateur pour la politique machine).
 10. À la fin, lancez **Hex Dictation** depuis le menu Démarrer, maintenez **Alt gauche**, parlez et relâchez.
 
+### 🔁 Après un redémarrage
+
+Le serveur TinyASR doit être en cours d’exécution pour que la dictée fonctionne ; il peut s’arrêter au redémarrage de Windows.
+
+- Si vous avez choisi le démarrage automatique, attendez quelques secondes après la connexion ; le serveur démarre en arrière-plan.
+- Si vous avez choisi le démarrage manuel, ouvrez **Lerni Typist → TinyASR Server** dans le menu Démarrer et attendez quelques secondes.
+- Ouvrez ensuite **Lerni Typist → Hex Dictation** dans le menu Démarrer.
+- Si la dictée ne fait rien, lancez `SETUP.bat`, choisissez **2 Check installation** et vérifiez que le serveur TinyASR fonctionne.
+
 ### 🧭 Menu principal
 
 | Choix | Ce qu’il fait |
@@ -212,6 +230,15 @@ Ce projet utilise la **licence MIT** (voir [LICENSE](LICENSE)). Elle a été cho
 8. Wählen, ob TinyASR Server automatisch mit Windows oder nur manuell über das Startmenü startet.
 9. Optional Hex-Auto-Updates deaktivieren (empfohlen; für die Richtlinie sind Administratorrechte erforderlich).
 10. Nach Abschluss **Hex Dictation** aus dem Startmenü starten, **linke Alt** halten, sprechen, loslassen.
+
+### 🔁 Nach einem Neustart
+
+Der TinyASR-Server muss laufen, damit das Diktieren funktioniert; er kann bei einem Windows-Neustart beendet werden.
+
+- Bei automatischem Start: Nach der Anmeldung einige Sekunden warten; der Server startet im Hintergrund.
+- Bei manuellem Start: **Lerni Typist → TinyASR Server** im Startmenü öffnen und einige Sekunden warten.
+- Danach **Lerni Typist → Hex Dictation** im Startmenü öffnen.
+- Wenn das Diktieren nichts tut: `SETUP.bat` starten, **2 Check installation** wählen und prüfen, ob der TinyASR-Server läuft.
 
 ### 🧭 Hauptmenü
 
@@ -288,6 +315,15 @@ Dieses Projekt verwendet die **MIT-Lizenz** (siehe [LICENSE](LICENSE)). MIT wurd
 9. Decide si desactivar las actualizaciones automáticas de Hex (recomendado; requiere Administrador para la política del equipo).
 10. Al terminar, abre **Hex Dictation** desde el menú Inicio, mantén **Alt izquierdo**, habla y suelta.
 
+### 🔁 Después de reiniciar
+
+El servidor TinyASR debe estar en ejecución para que funcione el dictado; puede detenerse al reiniciar Windows.
+
+- Si elegiste el inicio automático, espera unos segundos tras iniciar sesión; el servidor arranca en segundo plano.
+- Si elegiste el inicio manual, abre **Lerni Typist → TinyASR Server** en el menú Inicio y espera unos segundos.
+- Después abre **Lerni Typist → Hex Dictation** en el menú Inicio.
+- Si el dictado no hace nada, ejecuta `SETUP.bat`, elige **2 Check installation** y comprueba que el servidor TinyASR esté funcionando.
+
 ### 🧭 Menú principal
 
 | Opción | Qué hace |
@@ -362,6 +398,15 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 8. Выберите автозапуск TinyASR Server при входе в Windows или ручной запуск из меню Пуск.
 9. Решите, отключать ли автообновления Hex (рекомендуется; для политики нужен администратор).
 10. После завершения запустите **Hex Dictation** из меню Пуск, зажмите **левый Alt**, говорите и отпустите.
+
+### 🔁 После перезапуска
+
+Сервер TinyASR должен работать, чтобы диктовка функционировала; при перезапуске Windows он может остановиться.
+
+- Если вы выбрали автозапуск, подождите несколько секунд после входа в систему; сервер запускается в фоне.
+- Если вы выбрали ручной запуск, откройте **Lerni Typist → TinyASR Server** в меню Пуск и подождите несколько секунд.
+- Затем откройте **Lerni Typist → Hex Dictation** в меню Пуск.
+- Если диктовка ничего не делает, запустите `SETUP.bat`, выберите **2 Check installation** и убедитесь, что сервер TinyASR работает.
 
 ### 🧭 Главное меню
 
@@ -438,6 +483,15 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 9. 决定是否关闭 Hex 自动更新（推荐；全局策略需要管理员权限）。
 10. 完成后从开始菜单打开 **Hex Dictation**，按住 **左 Alt**，说话并松开。
 
+### 🔁 重启之后
+
+听写需要 TinyASR 服务器保持运行；Windows 重启后服务器可能会停止。
+
+- 如果选择了自动启动，登录后稍等几秒；服务器会在后台启动。
+- 如果选择了手动启动，请从开始菜单打开 **Lerni Typist → TinyASR Server**，并稍等几秒。
+- 然后从开始菜单打开 **Lerni Typist → Hex Dictation**。
+- 如果听写没有反应，运行 `SETUP.bat`，选择 **2 Check installation**，并确认 TinyASR 服务器正在运行。
+
 ### 🧭 主菜单
 
 | 选项 | 作用 |
@@ -513,6 +567,15 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 9. تصمیم بگیرید بروزرسانی خودکار Hex غیرفعال شود (توصیه‌شده؛ برای سیاست سیستمی به Administrator نیاز است).
 10. پس از پایان، از منوی Start برنامهٔ **Hex Dictation** را باز کنید، **Alt چپ** را نگه دارید، صحبت کنید و رها کنید.
 
+### 🔁 پس از راه‌اندازی مجدد
+
+برای کار کردن دیکته، سرور TinyASR باید در حال اجرا باشد؛ ممکن است با راه‌اندازی مجدد Windows متوقف شود.
+
+- اگر شروع خودکار را انتخاب کرده‌اید، چند ثانیه پس از ورود صبر کنید؛ سرور در پس‌زمینه شروع می‌شود.
+- اگر شروع دستی را انتخاب کرده‌اید، از منوی Start گزینهٔ **Lerni Typist → TinyASR Server** را باز کنید و چند ثانیه صبر کنید.
+- سپس از منوی Start گزینهٔ **Lerni Typist → Hex Dictation** را باز کنید.
+- اگر دیکته کاری انجام نداد، فایل `SETUP.bat` را اجرا کنید، گزینهٔ **2 Check installation** را انتخاب کنید و مطمئن شوید سرور TinyASR در حال اجراست.
+
 ### 🧭 منوی اصلی
 
 | گزینه | کار |
@@ -587,6 +650,15 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 8. اختر تشغيل TinyASR Server تلقائيًا مع Windows أو يدويًا من قائمة ابدأ.
 9. اختر تعطيل تحديثات Hex التلقائية (مستحسن؛ يتطلب مسؤولًا لسياسة الجهاز).
 10. بعد الانتهاء افتح **Hex Dictation** من قائمة ابدأ، اضغط **Alt الأيسر**، تحدث ثم أفلت.
+
+### 🔁 بعد إعادة التشغيل
+
+يجب أن يعمل خادم TinyASR حتى يعمل الإملاء؛ وقد يتوقف عند إعادة تشغيل Windows.
+
+- إذا اخترت بدء التشغيل التلقائي، فانتظر بضع ثوانٍ بعد تسجيل الدخول؛ يبدأ الخادم في الخلفية.
+- إذا اخترت البدء اليدوي، افتح **Lerni Typist → TinyASR Server** من قائمة ابدأ وانتظر بضع ثوانٍ.
+- ثم افتح **Lerni Typist → Hex Dictation** من قائمة ابدأ.
+- إذا لم يعمل الإملاء، شغّل `SETUP.bat` واختر **2 Check installation** وتأكد من أن خادم TinyASR يعمل.
 
 ### 🧭 القائمة الرئيسية
 
