@@ -1,0 +1,57 @@
+name: Create release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release zip
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^\$script:AppVersion = "([0-9]+\.[0-9]+\.[0-9]+)"\r?$/\1/p' lib/lerni-typist.ps1 | head -n1)"
+          if [[ -z "$version" ]]; then
+            echo "Could not read AppVersion from lib/lerni-typist.ps1" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          stage="$(mktemp -d)"
+          cp SETUP.bat README.md LICENSE "$stage/"
+          mkdir -p "$stage/lib"
+          cp lib/lerni-typist.ps1 "$stage/lib/"
+
+          # SETUP.bat must stay ASCII with CRLF line endings in the package.
+          perl -pi -e 's/\r?\n/\r\n/g' "$stage/SETUP.bat"
+          if LC_ALL=C grep -q '[^ -~[:space:]]' "$stage/SETUP.bat"; then
+            echo "SETUP.bat contains non-ASCII characters" >&2
+            exit 1
+          fi
+
+          zip_name="Lerni-Typist-v${version}.zip"
+          rm -f "$zip_name"
+          (cd "$stage" && zip -r "$GITHUB_WORKSPACE/$zip_name" SETUP.bat lib/lerni-typist.ps1 README.md LICENSE)
+          unzip -l "$zip_name"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          zip_name="Lerni-Typist-${tag}.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes ""
+            gh release upload "$tag" "$zip_name" --clobber
+          else
+            gh release create "$tag" "$zip_name" --title "Lerni Typist ${tag}" --notes ""
+          fi

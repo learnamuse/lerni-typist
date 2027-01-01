@@ -38,7 +38,7 @@ Hold **left Alt**, speak, and release. Your speech is transcribed locally and pa
 
 ### 🚀 Quick start (non-technical guide)
 
-1. Go to the [GitHub repository](https://github.com/learnamuse/lerni-typist), click **Code → Download ZIP**, and extract the ZIP to a normal folder.
+1. [Download Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) and extract it to a normal folder.
 2. Keep `SETUP.bat` next to the `lib` folder. Do not move only `SETUP.bat`; both are required.
 3. Double-click `SETUP.bat`.
    - If Windows SmartScreen shows a warning, click **More info → Run anyway**.
@@ -136,7 +136,7 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 
 ### 🚀 Démarrage rapide
 
-1. Téléchargez le dépôt GitHub (**Code → Download ZIP**), puis extrayez-le dans un dossier normal.
+1. [Téléchargez Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) et extrayez-le dans un dossier normal.
 2. Gardez `SETUP.bat` à côté du dossier `lib`.
 3. Double-cliquez sur `SETUP.bat`. Si SmartScreen prévient, cliquez sur **More info → Run anyway**.
 4. Choisissez **1 Install or update** puis appuyez sur Entrée.
@@ -220,7 +220,7 @@ Ce projet utilise la **licence MIT** (voir [LICENSE](LICENSE)). Elle a été cho
 
 ### 🚀 Schnellstart
 
-1. GitHub-Repository herunterladen (**Code → Download ZIP**) und in einen normalen Ordner entpacken.
+1. [Lerni-Typist-v1.0.0.zip herunterladen](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) und in einen normalen Ordner entpacken.
 2. `SETUP.bat` neben dem Ordner `lib` behalten.
 3. `SETUP.bat` doppelklicken. Bei SmartScreen: **More info → Run anyway**.
 4. **1 Install or update** wählen und Enter drücken.
@@ -304,7 +304,7 @@ Dieses Projekt verwendet die **MIT-Lizenz** (siehe [LICENSE](LICENSE)). MIT wurd
 
 ### 🚀 Inicio rápido
 
-1. Descarga el repositorio de GitHub (**Code → Download ZIP**) y extráelo en una carpeta normal.
+1. [Descarga Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) y extráelo en una carpeta normal.
 2. Mantén `SETUP.bat` junto a la carpeta `lib`.
 3. Haz doble clic en `SETUP.bat`. Si SmartScreen avisa, pulsa **More info → Run anyway**.
 4. Elige **1 Install or update** y pulsa Enter.
@@ -388,7 +388,7 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 
 ### 🚀 Быстрый старт
 
-1. Скачайте репозиторий с GitHub (**Code → Download ZIP**) и распакуйте в обычную папку.
+1. [Скачайте Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) и распакуйте в обычную папку.
 2. Оставьте `SETUP.bat` рядом с папкой `lib`.
 3. Дважды щёлкните `SETUP.bat`. Если появилось предупреждение SmartScreen — **More info → Run anyway**.
 4. Выберите **1 Install or update** и нажмите Enter.
@@ -472,7 +472,7 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 
 ### 🚀 快速开始
 
-1. 在 GitHub 仓库点击 **Code → Download ZIP**，解压到普通文件夹。
+1. [下载 Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) 并解压到普通文件夹。
 2. 保持 `SETUP.bat` 与 `lib` 文件夹在同一目录。
 3. 双击 `SETUP.bat`。如果 SmartScreen 提示，点击 **More info → Run anyway**。
 4. 选择 **1 Install or update** 并按回车。
@@ -556,7 +556,7 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 
 ### 🚀 شروع سریع
 
-1. مخزن GitHub را با **Code → Download ZIP** دانلود و در یک پوشهٔ معمولی استخراج کنید.
+1. [دانلود Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) و سپس استخراج در یک پوشهٔ معمولی.
 2. فایل `SETUP.bat` را کنار پوشهٔ `lib` نگه دارید.
 3. روی `SETUP.bat` دوبار کلیک کنید. اگر SmartScreen هشدار داد: **More info → Run anyway**.
 4. گزینهٔ **1 Install or update** را انتخاب و Enter کنید.
@@ -640,7 +640,7 @@ Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT p
 
 ### 🚀 البدء السريع
 
-1. نزّل المستودع من GitHub (**Code → Download ZIP**) وفكّ ضغطه في مجلد عادي.
+1. [تنزيل Lerni-Typist-v1.0.0.zip](https://github.com/learnamuse/lerni-typist/releases/download/v1.0.0/Lerni-Typist-v1.0.0.zip) ثم فكّ ضغطه في مجلد عادي.
 2. أبقِ `SETUP.bat` بجوار مجلد `lib`.
 3. انقر نقرًا مزدوجًا على `SETUP.bat`. إذا ظهر تحذير SmartScreen فاختر **More info → Run anyway**.
 4. اختر **1 Install or update** ثم اضغط Enter.
