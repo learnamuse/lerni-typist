@@ -113,87 +113,6 @@ Choose **3 Clean uninstall** from the menu.
 | Download fails or times out | Check your internet connection and retry. Setup never replaces a working file until the new download passes verification. |
 | Model or server download blocked when GitHub API is rate-limited | Reuse works if a previous install saved checksum metadata; otherwise wait and retry later. |
 
-### ⚙️ Advanced guide (for technical users)
-
-#### Architecture and files
-
-- `SETUP.bat` — ASCII/CRLF bootstrap. It clears `PSModulePath`, checks that `lib\lerni-typist.ps1` exists next to it, and starts Windows PowerShell with `-NoProfile -ExecutionPolicy Bypass`. There is no remote-script fallback.
-- `lib\lerni-typist.ps1` — main PowerShell script (UTF-8 with BOM for Windows PowerShell 5.1 Braille art). It contains the menu loop, install/check/uninstall/server flows, checksum helpers, and embedded VBS launcher template.
-- `tests\lerni-typist.tests.ps1` — self-contained assertion tests. Run with `pwsh -File tests\lerni-typist.tests.ps1` or `powershell.exe -File tests\lerni-typist.tests.ps1`. It extracts helper functions from the main script and uses temporary folders plus temporary `HKCU` test keys only.
-- `assets/banner.jpeg` — README banner.
-- `LICENSE` — MIT license text.
-
-#### Install flow (10 steps)
-
-1. Pre-flight: refuse if `hex` is running; stop Lerni-owned `tinyasr-server.exe` processes in current/default/legacy folders; verify port 8092 is free; create folders and save install root pointer.
-2. Fetch the Hex desktop manifest from `https://anoma.ly/release/hex/desktop/dev.json`; validate schema, version, and SHA-256 targets for `windows-x64` and `windows-x64-cli`.
-3. Reuse/verify existing Lerni Hex or matching official `%APPDATA%\hex`; otherwise ask keep/download and verify downloaded Hex.
-4. Fetch the latest TinyASR server release from GitHub; require a SHA-256 asset digest (or validate existing file against saved sidecar checksum). Download and verify server + Silero VAD; save SHA-256 sidecar metadata.
-5. Choose language from the built-in pack table; require model metadata/hash (or saved sidecar checksum); download and verify model pack.
-6. Generate the visible `.bat` launcher and hidden `.vbs` launcher; back up changed launchers; run `cscript --selftest`; assert launcher contents.
-7. Merge nested Lerni keys into Hex `settings.json` without BOM, preserve other settings, and back up first.
-8. Create/update Start Menu and optional Startup shortcuts targeting `wscript.exe //nologo "<vbs>"`; verify target/arguments; remove recognized legacy shortcuts.
-9. Detect existing Hex auto-update policy; optionally write `DisableUpdates=1` to `HKLM` (admin) or `HKCU` (non-admin, usually protected) and record marker file `lerni-typist-policy.txt`.
-10. Re-verify files, checksums, Hex CLI version, nested settings keys, launchers, shortcuts; start server when auto-start or previously running; fail on server health failure; offer return-to-menu or exit.
-
-#### Server design
-
-- Port: `8092`, bound locally.
-- Health: `http://127.0.0.1:8092/health`; the script only considers it healthy when the port owner process is `tinyasr-server`. The VBS launcher additionally requires a `tinyasr-server.exe` WMI process.
-- Env vars set by launcher: `TINYASR_MODEL_DIR`, `TINYASR_ASR_FILE`, `TINYASR_LANG`, `PORT`.
-- Hidden launcher: `tinyasr\lerni-typist-start-server.vbs`; visible legacy-compatible launcher: `tinyasr\lerni-typist-start-server.bat`.
-- Supports `--quiet` (suppress failure popup) and `--selftest` (exit 0).
-- Runs hidden in background; auto-start at user logon uses `Startup\lerni-typist-start-server.lnk`.
-
-#### Checksum and offline reuse model
-
-- Downloads use HTTPS and SHA-256 (Hex, TinyASR server) or Git blob SHA-1 (TinyASR models/VAD) metadata from upstream APIs.
-- TinyASR server/VAD/model actual SHA-256 hashes are stored in `lerni-typist-checksums.json`. If GitHub metadata is unavailable or rate-limited, existing files that match saved hashes are reused; otherwise setup stops with a clear error instead of installing unverified content.
-- `.partial` files are removed on failure; existing working files are not replaced until the new download passes verification.
-- Model and VAD downloads require metadata or saved hashes; there is no silent unverified download path.
-
-#### Hex settings written
-
-Nested JSON paths in `%APPDATA%\hex\settings.json`:
-
-- `labs.remote_dictation = true`
-- `remote_transcription.backend = "custom"`
-- `remote_transcription.use_for.dictation = true`
-- `remote_transcription.custom.provider_id = ""`
-- `remote_transcription.custom.protocol = "openai-transcriptions"`
-- `remote_transcription.custom.base_url = "http://127.0.0.1:8092/v1"`
-- `remote_transcription.custom.model_id = "tinyasr"`
-
-The script does not write `transcription.language`; language is set server-side through `TINYASR_LANG`.
-
-#### Registry keys touched
-
-- `HKLM:\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates` (DWORD 1) when setup as Administrator chooses to disable updates.
-- `HKCU:\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates` fallback when permitted.
-- Uninstall removes only policy keys it recorded (or, when official Hex removal is confirmed, the known Hex policy keys). Official Hex cleanup also removes matching Hex uninstall entries and Run values pointing into `%APPDATA%\hex`.
-
-#### Security notes
-
-- No remote script execution; the full repo must be extracted.
-- Downloads are verified before replacement; server binaries are never run from unverified downloads.
-- `-ExecutionPolicy Bypass` is used for this local script; review `lib\lerni-typist.ps1` before running if you require stricter policy.
-- The TinyASR server binds locally; do not expose port 8092 to untrusted networks.
-- Hex and TinyASR are separate projects downloaded at setup time and keep their own licenses; this repository does not redistribute their binaries.
-
-#### Development and tests
-
-```powershell
-# Parse check on both PowerShell versions
-pwsh -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'lib\lerni-typist.ps1'), [ref]$null, [ref]$null)"
-powershell.exe -NoProfile -Command "[void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'lib\lerni-typist.ps1'), [ref]$null, [ref]$null)"
-
-# Run tests
-pwsh -NoProfile -ExecutionPolicy Bypass -File tests\lerni-typist.tests.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\lerni-typist.tests.ps1
-```
-
-Keep `lib\lerni-typist.ps1` saved as **UTF-8 with BOM** (required for the Braille banner on Windows PowerShell 5.1) and keep `SETUP.bat` ASCII with CRLF line endings.
-
 ### 📄 License
 
 This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen because Lerni Typist is small Windows setup tooling meant to be easy to inspect, run, modify, and share; it is short, permissive, allows commercial and private use, and only requires preserving the copyright/license notice. It comes with no warranty. Third-party tools downloaded by the setup (Hex, TinyASR, models) remain under their own licenses.
@@ -221,16 +140,31 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 
 ### 🧭 Menu principal
 
-- **1 Install or update** : installer, mettre à jour ou réparer. Réutilise les fichiers vérifiés.
-- **2 Check installation** : vérification en lecture seule (fichiers, raccourcis, réglages Hex, modèle, serveur, démarrage).
-- **3 Clean uninstall** : supprime Lerni Typist. Propose séparément de supprimer aussi une installation officielle de Hex (par défaut : la conserver).
-- **4 Check TinyASR server status** : état du serveur, port 8092 et processus `tinyasr-server.exe`.
-- **5 Stop TinyASR server** : arrête uniquement le serveur de Lerni Typist.
-- Après chaque action : tapez **0** pour revenir au menu, ou **Entrée** pour quitter.
+| Choix | Ce qu’il fait |
+| --- | --- |
+| **1 Install or update** | Installe ou répare Lerni Typist. Réutilise les fichiers vérifiés existants et propose de mettre à jour les anciens. |
+| **2 Check installation** | Vérification en lecture seule : fichiers, raccourcis, réglages Hex, pack de modèles, état du serveur, mode de démarrage. |
+| **3 Clean uninstall** | Supprime les fichiers Lerni Typist, raccourcis, entrée de démarrage, processus serveur et réglages. Si une installation officielle de Hex est trouvée, demande séparément s’il faut la supprimer aussi (par défaut : la conserver). |
+| **4 Check TinyASR server status** | Affiche l’état du serveur, le processus qui utilise le port 8092 et les processus `tinyasr-server.exe` en cours. |
+| **5 Stop TinyASR server** | Arrête uniquement le processus serveur de Lerni Typist sans toucher aux autres programmes. |
+
+Après chaque action : tapez **0** pour revenir au menu, ou **Entrée** pour quitter.
 
 ### 📦 Emplacements
 
-Fichiers par défaut : `%LOCALAPPDATA%\lerni-typist`, réglages `%APPDATA%\hex\settings.json`, sauvegarde `settings.json.bak`, raccourcis dans le menu Démarrer **Lerni Typist**. Les empreintes SHA-256 sont enregistrées dans `lerni-typist-checksums.json` pour permettre la réutilisation hors ligne. Les téléchargements sont vérifiés avant remplacement et les téléchargements de modèles/VAD nécessitent des métadonnées ou des empreintes enregistrées.
+| Élément | Emplacement par défaut |
+| --- | --- |
+| Fichiers Lerni Typist | `%LOCALAPPDATA%\lerni-typist` |
+| Serveur TinyASR + packs de modèles | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| Réglages Hex | `%APPDATA%\hex\settings.json` |
+| Sauvegarde des réglages Hex | `%APPDATA%\hex\settings.json.bak` |
+| Raccourcis du menu Démarrer | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| Raccourci de démarrage automatique (facultatif) | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| Empreintes des fichiers enregistrées | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| Pointeur du dossier d’installation | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| Journal du serveur | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+Si une installation officielle de Hex est trouvée dans `%APPDATA%\hex` et que sa version correspond, le setup la réutilise au lieu de télécharger une seconde copie.
 
 ### 🔄 Mise à jour et désinstallation
 
@@ -241,18 +175,22 @@ Fichiers par défaut : `%LOCALAPPDATA%\lerni-typist`, réglages `%APPDATA%\hex\s
 
 ### 🛠️ Dépannage
 
-- **SmartScreen** : More info → Run anyway.
-- **Script introuvable** : extrayez tout le dépôt, gardez `SETUP.bat` près de `lib`.
-- **Hex est en cours d’exécution** : quittez Hex depuis la barre système.
-- **Port 8092 occupé** : utilisez l’option **5** ou fermez l’autre programme.
-- **Serveur ne démarre pas** : consultez `...\tinyasr\lerni-typist-server.log`, essayez le raccourci **TinyASR Server**.
-- **Raccourci inactif** : option **2** vérifie la cible et les arguments du raccourci.
-- **Windows Script Host désactivé** : demandez sa réactivation à l’administrateur, ou lancez `lerni-typist-start-server.bat` manuellement.
-- **Mise à jour Hex impossible** : relancez en Administrateur ou demandez à un administrateur de définir `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
+| Problème | Que faire |
+| --- | --- |
+| Avertissement SmartScreen à l’ouverture de `SETUP.bat` | Cliquez sur **More info → Run anyway**. Le script est du PowerShell simple dans ce dépôt. |
+| « Setup script not found next to this launcher » | Vous avez téléchargé seulement `SETUP.bat`. Extrayez tout le dépôt et gardez `SETUP.bat` à côté de `lib`. |
+| « Hex is running » | Faites un clic droit sur l’icône Hex dans la barre système, quittez-le, puis relancez le lanceur. |
+| « Port 8092 is already in use » | Un autre programme, ou un ancien serveur TinyASR, utilise le port. Utilisez l’option **5 Stop TinyASR server** ou fermez l’autre programme. |
+| Le serveur TinyASR n’a pas démarré | Consultez `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log`, puis essayez le raccourci **TinyASR Server** du menu Démarrer. |
+| Le raccourci ne fait rien | Lancez **2 Check installation**. Il vérifie la cible et les arguments du raccourci. |
+| Windows Script Host est désactivé | Demandez à votre administrateur d’activer Windows Script Host/VBScript, ou lancez manuellement le fichier visible `lerni-typist-start-server.bat` dans le dossier `tinyasr`. |
+| Le réglage de mise à jour automatique n’a pas pu être enregistré | Lancez le setup en Administrateur, ou demandez à un administrateur de définir `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`. |
+| Le téléchargement échoue ou expire | Vérifiez votre connexion Internet et réessayez. Le setup ne remplace jamais un fichier qui fonctionne avant que le nouveau téléchargement soit vérifié. |
+| Téléchargement du modèle ou du serveur bloqué quand l’API GitHub est limitée | La réutilisation fonctionne si une installation précédente a enregistré les empreintes ; sinon attendez et réessayez plus tard. |
 
-### ⚙️ Avancé et licence
+### 📄 Licence
 
-Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SETUP.bat`. Le serveur écoute sur `127.0.0.1:8092` ; le lanceur caché est `tinyasr\lerni-typist-start-server.vbs` (commande `wscript.exe //nologo`) et un lanceur visible `.bat` reste disponible. Les réglages Hex sont imbriqués dans `settings.json`, sans BOM. Les tests sont dans `tests\lerni-typist.tests.ps1` et s’exécutent avec `pwsh -File tests\lerni-typist.tests.ps1` ou `powershell.exe -File ...`. Le projet utilise la **licence MIT** : courte, permissive, adaptée à un petit outil d’installation open source, sans garantie ; Hex, TinyASR et les modèles gardent leurs propres licences.
+Ce projet utilise la **licence MIT** (voir [LICENSE](LICENSE)). Elle a été choisie parce que Lerni Typist est un petit outil d’installation Windows facile à inspecter, exécuter, modifier et partager ; elle est courte, permissive, autorise les usages privés et commerciaux, et exige seulement de conserver la mention de copyright/licence. Elle ne fournit aucune garantie. Les outils tiers téléchargés par le setup (Hex, TinyASR, modèles) restent sous leurs propres licences.
 
 ---
 
@@ -277,16 +215,31 @@ Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SET
 
 ### 🧭 Hauptmenü
 
-- **1 Install or update** – installieren, aktualisieren, reparieren; geprüfte Dateien werden wiederverwendet.
-- **2 Check installation** – reine Prüfung von Dateien, Verknüpfungen, Hex-Einstellungen, Modell, Server und Autostart.
-- **3 Clean uninstall** – entfernt Lerni Typist. Falls eine offizielle Hex-Installation gefunden wird, fragt es separat, ob Hex ebenfalls entfernt werden soll (Standard: behalten).
-- **4 Check TinyASR server status** – Zustand, Port 8092 und laufende `tinyasr-server.exe`-Prozesse.
-- **5 Stop TinyASR server** – beendet nur den Lerni-Typist-Server, nicht andere Programme.
-- Danach **0** zum Zurückkehren zum Menü oder **Enter** zum Beenden.
+| Auswahl | Was es macht |
+| --- | --- |
+| **1 Install or update** | Installiert oder repariert Lerni Typist. Wiederverwendet geprüfte vorhandene Dateien und bietet Updates für ältere an. |
+| **2 Check installation** | Reine Prüfung: Dateien, Verknüpfungen, Hex-Einstellungen, Modellpaket, Serverstatus, Startmodus. |
+| **3 Clean uninstall** | Entfernt Lerni-Typist-Dateien, Verknüpfungen, Autostart-Eintrag, Serverprozess und Einstellungen. Falls eine offizielle Hex-Installation gefunden wird, fragt es separat, ob Hex ebenfalls entfernt werden soll (Standard: behalten). |
+| **4 Check TinyASR server status** | Zeigt Zustand, welcher Prozess Port 8092 nutzt und laufende `tinyasr-server.exe`-Prozesse. |
+| **5 Stop TinyASR server** | Beendet nur den Lerni-Typist-Serverprozess, nicht andere Programme. |
+
+Danach: **0** zum Zurückkehren zum Menü oder **Enter** zum Beenden.
 
 ### 📦 Speicherorte
 
-Standardpfade: `%LOCALAPPDATA%\lerni-typist`, Hex-Einstellungen `%APPDATA%\hex\settings.json`, Backup `settings.json.bak`, Startmenü-Ordner **Lerni Typist**. SHA-256-Prüfsummen werden in `lerni-typist-checksums.json` gespeichert, damit Dateien auch bei fehlenden GitHub-Metadaten offline wiederverwendet werden können. Downloads werden erst nach Prüfung ersetzt; Modelle/VAD erfordern Metadaten oder gespeicherte Hashes.
+| Element | Standardort |
+| --- | --- |
+| Lerni-Typist-Dateien | `%LOCALAPPDATA%\lerni-typist` |
+| TinyASR-Server + Modellpakete | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| Hex-Einstellungen | `%APPDATA%\hex\settings.json` |
+| Hex-Einstellungen-Backup | `%APPDATA%\hex\settings.json.bak` |
+| Startmenü-Verknüpfungen | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| Optionale Autostart-Verknüpfung | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| Gespeicherte Dateiprüfsummen | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| Zeiger auf den Installationsordner | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| Serverprotokoll | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+Wenn eine vorhandene offizielle Hex-Installation unter `%APPDATA%\hex` gefunden wird und ihre Version passt, verwendet das Setup sie wieder, statt eine zweite Kopie herunterzuladen.
 
 ### 🔄 Aktualisieren und deinstallieren
 
@@ -297,18 +250,22 @@ Standardpfade: `%LOCALAPPDATA%\lerni-typist`, Hex-Einstellungen `%APPDATA%\hex\s
 
 ### 🛠️ Fehlerbehebung
 
-- **SmartScreen**: More info → Run anyway.
-- **Skript nicht gefunden**: komplettes Repository entpacken, `SETUP.bat` neben `lib` lassen.
-- **Hex läuft**: Hex über das Tray beenden.
-- **Port 8092 belegt**: Menüpunkt **5** verwenden oder anderes Programm schließen.
-- **Server startet nicht**: `...\tinyasr\lerni-typist-server.log` prüfen, Verknüpfung **TinyASR Server** testen.
-- **Verknüpfung tut nichts**: Menüpunkt **2** prüft Ziel und Argumente.
-- **Windows Script Host deaktiviert**: Administrator um Aktivierung bitten oder `lerni-typist-start-server.bat` manuell starten.
-- **Hex-Auto-Update nicht deaktivierbar**: Setup als Administrator ausführen oder `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` setzen lassen.
+| Problem | Was tun |
+| --- | --- |
+| SmartScreen-Warnung beim Öffnen von `SETUP.bat` | **More info → Run anyway** anklicken. Das Skript ist einfaches PowerShell in diesem Repository. |
+| „Setup script not found next to this launcher“ | Sie haben nur `SETUP.bat` heruntergeladen. Entpacken Sie das ganze Repository und lassen Sie `SETUP.bat` neben `lib`. |
+| „Hex is running“ | Rechtsklick auf das Hex-Symbol im Tray, beenden, dann den Launcher erneut ausführen. |
+| „Port 8092 is already in use“ | Ein anderes Programm oder ein alter TinyASR-Server nutzt den Port. Menüpunkt **5 Stop TinyASR server** verwenden oder das andere Programm schließen. |
+| TinyASR-Server startet nicht | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` prüfen, dann die Startmenü-Verknüpfung **TinyASR Server** testen. |
+| Verknüpfung tut nichts | **2 Check installation** ausführen. Es prüft Ziel und Argumente der Verknüpfung. |
+| Windows Script Host ist deaktiviert | Administrator bitten, Windows Script Host/VBScript zu aktivieren, oder die sichtbare `lerni-typist-start-server.bat` im Ordner `tinyasr` manuell starten. |
+| Auto-Update-Einstellung konnte nicht gespeichert werden | Setup als Administrator ausführen oder einen Administrator bitten, `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` zu setzen. |
+| Download schlägt fehl oder läuft ab | Internetverbindung prüfen und erneut versuchen. Das Setup ersetzt nie eine funktionierende Datei, bevor der neue Download geprüft ist. |
+| Modell- oder Server-Download blockiert bei rate-limitiertem GitHub-API | Die Wiederverwendung funktioniert, wenn eine frühere Installation Prüfsummen-Metadaten gespeichert hat; sonst später erneut versuchen. |
 
-### ⚙️ Erweitert und Lizenz
+### 📄 Lizenz
 
-Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`. Server: `127.0.0.1:8092`; versteckter Launcher `tinyasr\lerni-typist-start-server.vbs` (über `wscript.exe //nologo`), sichtbarer `.bat`-Launcher bleibt verfügbar. Hex-Einstellungen werden verschachtelt in `settings.json` ohne BOM geschrieben. Tests: `tests\lerni-typist.tests.ps1`, ausführbar mit `pwsh -File tests\lerni-typist.tests.ps1` oder `powershell.exe -File ...`. Lizenz: **MIT** – kurz, permissiv, passend für ein kleines Open-Source-Setup-Tool, ohne Gewährleistung; Hex, TinyASR und Modelle behalten ihre eigenen Lizenzen.
+Dieses Projekt verwendet die **MIT-Lizenz** (siehe [LICENSE](LICENSE)). MIT wurde gewählt, weil Lerni Typist kleines Windows-Setup-Tooling ist, das leicht zu prüfen, auszuführen, zu ändern und zu teilen sein soll; sie ist kurz, permissiv, erlaubt kommerzielle und private Nutzung und verlangt nur die Beibehaltung des Copyright-/Lizenzhinweises. Sie kommt ohne Gewährleistung. Von den Setup heruntergeladene Drittanbieter-Tools (Hex, TinyASR, Modelle) behalten ihre eigenen Lizenzen.
 
 ---
 
@@ -333,16 +290,31 @@ Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`
 
 ### 🧭 Menú principal
 
-- **1 Install or update** – instala, actualiza o repara; reutiliza archivos ya verificados.
-- **2 Check installation** – revisión de solo lectura: archivos, accesos directos, ajustes de Hex, modelo, servidor y autoinicio.
-- **3 Clean uninstall** – elimina Lerni Typist. Si detecta una instalación oficial de Hex, pregunta por separado si también quieres eliminarla (por defecto: conservar).
-- **4 Check TinyASR server status** – estado del servidor, puerto 8092 y procesos `tinyasr-server.exe`.
-- **5 Stop TinyASR server** – detiene solo el servidor de Lerni Typist sin tocar otros programas.
-- Después de cada flujo: escribe **0** para volver al menú o pulsa **Enter** para salir.
+| Opción | Qué hace |
+| --- | --- |
+| **1 Install or update** | Instala o repara Lerni Typist. Reutiliza archivos verificados existentes y ofrece actualizar los antiguos. |
+| **2 Check installation** | Revisión de solo lectura: archivos, accesos directos, ajustes de Hex, paquete de modelos, estado del servidor y modo de inicio. |
+| **3 Clean uninstall** | Elimina archivos de Lerni Typist, accesos directos, entrada de inicio, proceso del servidor y ajustes. Si también encuentra una instalación oficial de Hex, pregunta por separado si eliminarla (por defecto: conservar). |
+| **4 Check TinyASR server status** | Muestra el estado, qué proceso usa el puerto 8092 y los procesos `tinyasr-server.exe` en ejecución. |
+| **5 Stop TinyASR server** | Detiene solo el proceso del servidor de Lerni Typist sin tocar otros programas. |
+
+Después de cada flujo: escribe **0** para volver al menú o pulsa **Enter** para salir.
 
 ### 📦 Rutas
 
-Rutas por defecto: `%LOCALAPPDATA%\lerni-typist`, ajustes `%APPDATA%\hex\settings.json`, copia `settings.json.bak`, accesos directos en **Lerni Typist** del menú Inicio. Las huellas SHA-256 se guardan en `lerni-typist-checksums.json` para reutilizar archivos sin conexión si falta la API de GitHub. Las descargas se verifican antes de reemplazar; modelos/VAD requieren metadatos o hashes guardados.
+| Elemento | Ubicación predeterminada |
+| --- | --- |
+| Archivos de Lerni Typist | `%LOCALAPPDATA%\lerni-typist` |
+| Servidor TinyASR + paquetes de modelos | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| Ajustes de Hex | `%APPDATA%\hex\settings.json` |
+| Copia de ajustes de Hex | `%APPDATA%\hex\settings.json.bak` |
+| Accesos directos del menú Inicio | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| Acceso directo opcional de autoinicio | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| Sumas de comprobación guardadas | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| Puntero de carpeta de instalación | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| Registro del servidor | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+Si se encuentra una instalación oficial de Hex en `%APPDATA%\hex` y su versión coincide, el setup la reutiliza en lugar de descargar una segunda copia.
 
 ### 🔄 Actualizar y desinstalar
 
@@ -353,18 +325,22 @@ Rutas por defecto: `%LOCALAPPDATA%\lerni-typist`, ajustes `%APPDATA%\hex\setting
 
 ### 🛠️ Solución de problemas
 
-- **SmartScreen**: More info → Run anyway.
-- **No se encuentra el script**: extrae todo el repositorio y deja `SETUP.bat` junto a `lib`.
-- **Hex está en ejecución**: ciérralo desde la bandeja.
-- **Puerto 8092 ocupado**: usa la opción **5** o cierra el otro programa.
-- **El servidor no inicia**: revisa `...\tinyasr\lerni-typist-server.log` y prueba el acceso directo **TinyASR Server**.
-- **El acceso directo no hace nada**: la opción **2** verifica destino y argumentos.
-- **Windows Script Host deshabilitado**: pide al administrador que lo active o ejecuta manualmente `lerni-typist-start-server.bat`.
-- **No se pudo desactivar la actualización de Hex**: ejecuta setup como Administrador o pide `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
+| Problema | Qué hacer |
+| --- | --- |
+| Aviso de SmartScreen al abrir `SETUP.bat` | Pulsa **More info → Run anyway**. El script es PowerShell simple en este repositorio. |
+| «Setup script not found next to this launcher» | Descargaste solo `SETUP.bat`. Extrae todo el repositorio y deja `SETUP.bat` junto a `lib`. |
+| «Hex is running» | Haz clic derecho en el icono de Hex en la bandeja, ciérralo y vuelve a ejecutar el lanzador. |
+| «Port 8092 is already in use» | Otro programa o un servidor TinyASR antiguo usa el puerto. Usa **5 Stop TinyASR server** o cierra el otro programa. |
+| El servidor TinyASR no inició | Revisa `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` y prueba el acceso directo **TinyASR Server** del menú Inicio. |
+| El acceso directo no hace nada | Ejecuta **2 Check installation**. Comprueba el destino y los argumentos del acceso directo. |
+| Windows Script Host está deshabilitado | Pide al administrador que active Windows Script Host/VBScript o ejecuta manualmente `lerni-typist-start-server.bat` desde la carpeta `tinyasr`. |
+| No se pudo guardar el ajuste de actualización automática | Ejecuta el setup como Administrador o pide a un administrador que establezca `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`. |
+| La descarga falla o agota el tiempo | Comprueba tu conexión a Internet y reintenta. El setup nunca reemplaza un archivo que funciona hasta que la nueva descarga pase la verificación. |
+| Descarga de modelo o servidor bloqueada cuando la API de GitHub limita las peticiones | La reutilización funciona si una instalación anterior guardó los metadatos de comprobación; si no, espera y reintenta más tarde. |
 
-### ⚙️ Avanzado y licencia
+### 📄 Licencia
 
-Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat`. Servidor local en `127.0.0.1:8092`; lanzador oculto `tinyasr\lerni-typist-start-server.vbs` mediante `wscript.exe //nologo` y `.bat` visible disponible. Ajustes Hex anidados en `settings.json` sin BOM. Pruebas en `tests\lerni-typist.tests.ps1`; ejecutar con `pwsh -File tests\lerni-typist.tests.ps1` o `powershell.exe -File ...`. Licencia **MIT**: corta, permisiva, ideal para una pequeña utilidad de instalación open source, sin garantía; Hex, TinyASR y los modelos conservan sus propias licencias.
+Este proyecto usa la **licencia MIT** (ver [LICENSE](LICENSE)). Se eligió MIT porque Lerni Typist es una pequeña herramienta de instalación para Windows pensada para inspeccionar, ejecutar, modificar y compartir fácilmente; es corta, permisiva, permite uso privado y comercial, y solo exige conservar el aviso de copyright/licencia. Se entrega sin garantía. Las herramientas de terceros descargadas por el setup (Hex, TinyASR, modelos) mantienen sus propias licencias.
 
 ---
 
@@ -389,16 +365,31 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🧭 Главное меню
 
-- **1 Install or update** — установка, обновление, исправление; проверенные файлы используются повторно.
-- **2 Check installation** — проверка без изменений: файлы, ярлыки, настройки Hex, модель, сервер, автозапуск.
-- **3 Clean uninstall** — удаление Lerni Typist. Если найдена официальная установка Hex, отдельно спросит, удалять ли её (по умолчанию — оставить).
-- **4 Check TinyASR server status** — состояние сервера, порт 8092 и процессы `tinyasr-server.exe`.
-- **5 Stop TinyASR server** — останавливает только сервер Lerni Typist, не трогая другие программы.
-- После любого действия: введите **0** для возврата в меню или нажмите **Enter** для выхода.
+| Пункт | Что делает |
+| --- | --- |
+| **1 Install or update** | Устанавливает или исправляет Lerni Typist. Повторно использует проверенные существующие файлы и предлагает обновить старые. |
+| **2 Check installation** | Проверка без изменений: файлы, ярлыки, настройки Hex, пакет моделей, состояние сервера, режим запуска. |
+| **3 Clean uninstall** | Удаляет файлы Lerni Typist, ярлыки, автозапуск, процесс сервера и настройки. Если найдена официальная установка Hex, отдельно спрашивает, удалять ли её (по умолчанию — оставить). |
+| **4 Check TinyASR server status** | Показывает состояние, какой процесс использует порт 8092, и запущенные процессы `tinyasr-server.exe`. |
+| **5 Stop TinyASR server** | Останавливает только процесс сервера Lerni Typist, не затрагивая другие программы. |
+
+После любого действия: введите **0** для возврата в меню или нажмите **Enter** для выхода.
 
 ### 📦 Расположение
 
-Пути по умолчанию: `%LOCALAPPDATA%\lerni-typist`, настройки `%APPDATA%\hex\settings.json`, резервная копия `settings.json.bak`, ярлыки в папке **Lerni Typist** меню Пуск. SHA-256 хеши сохраняются в `lerni-typist-checksums.json`, чтобы повторно использовать файлы без API GitHub. Загрузки проверяются до замены; модели/VAD требуют метаданные или сохранённые хеши.
+| Элемент | Расположение по умолчанию |
+| --- | --- |
+| Файлы Lerni Typist | `%LOCALAPPDATA%\lerni-typist` |
+| Сервер TinyASR + пакеты моделей | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| Настройки Hex | `%APPDATA%\hex\settings.json` |
+| Резервная копия настроек Hex | `%APPDATA%\hex\settings.json.bak` |
+| Ярлыки меню Пуск | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| Необязательный ярлык автозапуска | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| Сохранённые контрольные суммы файлов | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| Указатель папки установки | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| Журнал сервера | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+Если существующая официальная установка Hex найдена в `%APPDATA%\hex` и её версия совпадает, установщик использует её вместо загрузки второй копии.
 
 ### 🔄 Обновление и удаление
 
@@ -409,18 +400,22 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🛠️ Устранение неполадок
 
-- **SmartScreen**: More info → Run anyway.
-- **Скрипт не найден**: распакуйте весь репозиторий, держите `SETUP.bat` рядом с `lib`.
-- **Hex запущен**: закройте его из трея.
-- **Порт 8092 занят**: используйте пункт **5** или закройте другую программу.
-- **Сервер не запускается**: проверьте `...\tinyasr\lerni-typist-server.log`, попробуйте ярлык **TinyASR Server**.
-- **Ярлык не работает**: пункт **2** проверит цель и аргументы ярлыка.
-- **Windows Script Host отключён**: попросите администратора включить его или запустите `lerni-typist-start-server.bat` вручную.
-- **Не удалось отключить автообновление Hex**: запустите setup от администратора или попросите установить `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
+| Проблема | Что делать |
+| --- | --- |
+| Предупреждение SmartScreen при открытии `SETUP.bat` | Нажмите **More info → Run anyway**. Скрипт — обычный PowerShell из этого репозитория. |
+| «Setup script not found next to this launcher» | Вы скачали только `SETUP.bat`. Распакуйте весь репозиторий и держите `SETUP.bat` рядом с `lib`. |
+| «Hex is running» | Щёлкните правой кнопкой по значку Hex в трее, закройте его и снова запустите лаунчер. |
+| «Port 8092 is already in use» | Порт занят другой программой или старым сервером TinyASR. Используйте пункт **5 Stop TinyASR server** или закройте другую программу. |
+| Сервер TinyASR не запустился | Проверьте `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log`, затем попробуйте ярлык **TinyASR Server** в меню Пуск. |
+| Ярлык ничего не делает | Запустите **2 Check installation**. Он проверит цель и аргументы ярлыка. |
+| Windows Script Host отключён | Попросите администратора включить Windows Script Host/VBScript или запустите видимый `lerni-typist-start-server.bat` вручную из папки `tinyasr`. |
+| Не удалось сохранить настройку автообновления | Запустите установщик от администратора или попросите администратора установить `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`. |
+| Загрузка не удалась или истекло время ожидания | Проверьте подключение к интернету и повторите. Установщик никогда не заменяет работающий файл, пока новая загрузка не пройдёт проверку. |
+| Загрузка модели или сервера заблокирована при ограничении GitHub API | Повторное использование работает, если предыдущая установка сохранила метаданные контрольных сумм; иначе подождите и повторите позже. |
 
-### ⚙️ Для специалистов и лицензия
+### 📄 Лицензия
 
-Основной скрипт: `lib\lerni-typist.ps1` (UTF-8 с BOM), запускается через `SETUP.bat`. Сервер слушает `127.0.0.1:8092`; скрытый лаунчер `tinyasr\lerni-typist-start-server.vbs` через `wscript.exe //nologo`, видимый `.bat` также доступен. Настройки Hex записываются вложенно в `settings.json` без BOM. Тесты: `tests\lerni-typist.tests.ps1`, запуск `pwsh -File tests\lerni-typist.tests.ps1` или `powershell.exe -File ...`. Лицензия **MIT**: короткая, разрешительная, подходит для небольшого open-source установщика, без гарантий; Hex, TinyASR и модели сохраняют свои лицензии.
+Проект использует **лицензию MIT** (см. [LICENSE](LICENSE)). MIT выбран потому, что Lerni Typist — небольшой установщик для Windows, который легко проверить, запустить, изменить и распространять; лицензия короткая, разрешительная, допускает частное и коммерческое использование и требует лишь сохранить уведомление об авторских правах и лицензии. Гарантия не предоставляется. Сторонние инструменты, загружаемые установщиком (Hex, TinyASR, модели), сохраняют свои лицензии.
 
 ---
 
@@ -445,16 +440,31 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🧭 主菜单
 
-- **1 Install or update**：安装、更新或修复；复用已校验的文件。
-- **2 Check installation**：只读检查文件、快捷方式、Hex 设置、模型、服务器和启动方式。
-- **3 Clean uninstall**：卸载 Lerni Typist。若发现官方 Hex 安装，会单独询问是否一并删除（默认保留）。
-- **4 Check TinyASR server status**：查看服务器健康状态、8092 端口占用和 `tinyasr-server.exe` 进程。
-- **5 Stop TinyASR server**：仅停止 Lerni Typist 自己的服务器，不影响其他程序。
-- 每个流程结束后：输入 **0** 返回主菜单，或按 **Enter** 退出。
+| 选项 | 作用 |
+| --- | --- |
+| **1 Install or update** | 安装或修复 Lerni Typist。复用已校验的现有文件，并提示更新旧文件。 |
+| **2 Check installation** | 只读检查：文件、快捷方式、Hex 设置、模型包、服务器状态和启动方式。 |
+| **3 Clean uninstall** | 删除 Lerni Typist 文件、快捷方式、启动项、服务器进程和设置。若发现官方 Hex 安装，会单独询问是否一并删除（默认保留）。 |
+| **4 Check TinyASR server status** | 显示健康状态、占用 8092 端口的进程以及正在运行的 `tinyasr-server.exe` 进程。 |
+| **5 Stop TinyASR server** | 仅停止 Lerni Typist 自己的服务器进程，不影响其他程序。 |
+
+每个流程结束后：输入 **0** 返回主菜单，或按 **Enter** 退出。
 
 ### 📦 位置
 
-默认位置：`%LOCALAPPDATA%\lerni-typist`、设置 `%APPDATA%\hex\settings.json`、备份 `settings.json.bak`、开始菜单 **Lerni Typist** 文件夹。SHA-256 校验值保存在 `lerni-typist-checksums.json`，即使 GitHub API 不可用也可校验并复用本地文件。下载文件通过校验后才会替换；模型/VAD 需要元数据或已保存校验值。
+| 项目 | 默认位置 |
+| --- | --- |
+| Lerni Typist 文件 | `%LOCALAPPDATA%\lerni-typist` |
+| TinyASR 服务器 + 模型包 | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| Hex 设置 | `%APPDATA%\hex\settings.json` |
+| Hex 设置备份 | `%APPDATA%\hex\settings.json.bak` |
+| 开始菜单快捷方式 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| 可选自动启动快捷方式 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| 已保存的文件校验值 | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| 安装文件夹指针 | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| 服务器日志 | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+如果在 `%APPDATA%\hex` 发现现有官方 Hex 安装且版本匹配，安装程序会复用它，而不会下载第二份副本。
 
 ### 🔄 更新与卸载
 
@@ -465,18 +475,22 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🛠️ 故障排查
 
-- **SmartScreen 提示**：More info → Run anyway。
-- **找不到脚本**：请解压完整仓库，并保持 `SETUP.bat` 与 `lib` 相邻。
-- **Hex 正在运行**：从托盘退出 Hex。
-- **8092 端口被占用**：使用菜单 **5** 停止服务器，或关闭占用程序。
-- **服务器未启动**：查看 `...\tinyasr\lerni-typist-server.log`，并尝试开始菜单 **TinyASR Server**。
-- **快捷方式无效**：运行 **2 Check installation** 检查目标和参数。
-- **Windows Script Host 被禁用**：请管理员启用，或手动运行 `lerni-typist-start-server.bat`。
-- **无法关闭 Hex 自动更新**：以管理员身份运行安装程序，或设置 `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`。
+| 问题 | 解决方法 |
+| --- | --- |
+| 打开 `SETUP.bat` 时出现 SmartScreen 警告 | 点击 **More info → Run anyway**。该脚本是本仓库中的纯 PowerShell 脚本。 |
+| 「Setup script not found next to this launcher」 | 你可能只下载了 `SETUP.bat`。请解压完整仓库，并保持 `SETUP.bat` 与 `lib` 相邻。 |
+| 「Hex is running」 | 右键点击托盘中的 Hex 图标，退出 Hex，然后重新运行启动器。 |
+| 「Port 8092 is already in use」 | 端口被其他程序或旧的 TinyASR 服务器占用。请使用菜单 **5 Stop TinyASR server**，或关闭占用程序。 |
+| TinyASR 服务器未启动 | 查看 `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log`，然后尝试开始菜单 **TinyASR Server** 快捷方式。 |
+| 快捷方式无效 | 运行 **2 Check installation**。它会检查快捷方式的目标和参数。 |
+| Windows Script Host 被禁用 | 请管理员启用 Windows Script Host/VBScript，或手动运行 `tinyasr` 文件夹中可见的 `lerni-typist-start-server.bat`。 |
+| 无法保存自动更新设置 | 以管理员身份运行安装程序，或请管理员设置 `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`。 |
+| 下载失败或超时 | 检查网络连接并重试。安装程序在新下载通过校验之前绝不会替换正常工作的文件。 |
+| GitHub API 限流时模型或服务器下载被阻止 | 如果之前的安装保存了校验元数据，可复用现有文件；否则请稍后重试。 |
 
-### ⚙️ 高级说明与许可证
+### 📄 许可证
 
-主脚本：`lib\lerni-typist.ps1`（UTF-8 带 BOM），由 `SETUP.bat` 启动。服务器监听 `127.0.0.1:8092`；隐藏启动器为 `tinyasr\lerni-typist-start-server.vbs`（通过 `wscript.exe //nologo`），同时保留可见的 `.bat` 启动器。Hex 设置以嵌套 JSON 写入 `settings.json`（无 BOM）。测试位于 `tests\lerni-typist.tests.ps1`，可用 `pwsh -File tests\lerni-typist.tests.ps1` 或 `powershell.exe -File ...` 运行。项目采用 **MIT 许可证**：简短、宽松，适合小型开源安装工具，不提供担保；Hex、TinyASR 和模型仍遵循各自许可证。
+本项目采用 **MIT 许可证**（见 [LICENSE](LICENSE)）。选择 MIT 是因为 Lerni Typist 是小型 Windows 安装工具，便于检查、运行、修改和分享；该许可证简短、宽松，允许私人和商业使用，只要求保留版权/许可声明，且不提供担保。安装程序下载的第三方工具（Hex、TinyASR、模型）仍遵循各自许可证。
 
 ---
 
@@ -501,16 +515,31 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🧭 منوی اصلی
 
-- گزینهٔ **1 Install or update** — نصب، بروزرسانی یا تعمیر؛ فایل‌های تأییدشده دوباره استفاده می‌شوند.
-- گزینهٔ **2 Check installation** — بررسی فقط‌خواندنی فایل‌ها، میان‌برها، تنظیمات Hex، مدل، سرور و حالت شروع خودکار.
-- گزینهٔ **3 Clean uninstall** — حذف Lerni Typist. اگر Hex رسمی پیدا شود، جداگانه می‌پرسد آیا آن هم حذف شود (پیش‌فرض: نگه‌داشتن).
-- گزینهٔ **4 Check TinyASR server status** — وضعیت سرور، استفاده از پورت 8092 و پردازش‌های `tinyasr-server.exe`.
-- گزینهٔ **5 Stop TinyASR server** — فقط سرور Lerni Typist را متوقف می‌کند و به برنامه‌های دیگر کاری ندارد.
-- پس از هر مرحله: **0** برای بازگشت به منوی اصلی، یا **Enter** برای خروج.
+| گزینه | کار |
+| --- | --- |
+| گزینهٔ **1 Install or update** | نصب یا تعمیر Lerni Typist. فایل‌های تأییدشدهٔ موجود دوباره استفاده می‌شوند و برای نسخه‌های قدیمی بروزرسانی پیشنهاد می‌شود. |
+| گزینهٔ **2 Check installation** | بررسی فقط‌خواندنی: فایل‌ها، میان‌برها، تنظیمات Hex، بستهٔ مدل، وضعیت سرور و حالت شروع خودکار. |
+| گزینهٔ **3 Clean uninstall** | حذف فایل‌های Lerni Typist، میان‌برها، ورودی شروع خودکار، پردازش سرور و تنظیمات. اگر نصب رسمی Hex هم پیدا شود، جداگانه می‌پرسد آیا آن هم حذف شود (پیش‌فرض: نگه‌داشتن). |
+| گزینهٔ **4 Check TinyASR server status** | نمایش وضعیت سرور، پردازشی که از پورت 8092 استفاده می‌کند و پردازش‌های در حال اجرای `tinyasr-server.exe`. |
+| گزینهٔ **5 Stop TinyASR server** | فقط پردازش سرور Lerni Typist را متوقف می‌کند و به برنامه‌های دیگر کاری ندارد. |
+
+پس از هر مرحله: **0** برای بازگشت به منوی اصلی، یا **Enter** برای خروج.
 
 ### 📦 مسیرها
 
-مسیرهای پیش‌فرض: `%LOCALAPPDATA%\lerni-typist`، تنظیمات `%APPDATA%\hex\settings.json`، نسخهٔ پشتیبان `settings.json.bak` و میان‌برهای منوی Start در پوشهٔ **Lerni Typist**. هش‌های SHA-256 در `lerni-typist-checksums.json` ذخیره می‌شوند تا در صورت در دسترس نبودن API گیت‌هاب، فایل‌های محلی تأیید و دوباره استفاده شوند. دانلودها قبل از جایگزینی بررسی می‌شوند؛ مدل‌ها/VAD به متادیتا یا هش ذخیره‌شده نیاز دارند.
+| مورد | مسیر پیش‌فرض |
+| --- | --- |
+| فایل‌های Lerni Typist | `%LOCALAPPDATA%\lerni-typist` |
+| سرور TinyASR + بسته‌های مدل | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| تنظیمات Hex | `%APPDATA%\hex\settings.json` |
+| پشتیبان تنظیمات Hex | `%APPDATA%\hex\settings.json.bak` |
+| میان‌برهای منوی Start | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| میان‌بر اختیاری شروع خودکار | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| هش‌های ذخیره‌شدهٔ فایل‌ها | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| اشاره‌گر پوشهٔ نصب | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| گزارش سرور | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+اگر نصب رسمی Hex در `%APPDATA%\hex` پیدا شود و نسخهٔ آن یکسان باشد، نصب‌کننده به‌جای دانلود نسخهٔ دوم از همان استفاده می‌کند.
 
 ### 🔄 بروزرسانی و حذف
 
@@ -521,18 +550,22 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🛠️ رفع اشکال
 
-- **هشدار SmartScreen**: More info → Run anyway.
-- **اسکریپت پیدا نشد**: کل مخزن را استخراج کنید و `SETUP.bat` را کنار `lib` نگه دارید.
-- **برنامهٔ Hex در حال اجراست**: آن را از سینی سیستم ببندید.
-- **پورت 8092 اشغال است**: از گزینهٔ **5** استفاده کنید یا برنامهٔ دیگر را ببندید.
-- **سرور شروع نمی‌شود**: فایل `...\tinyasr\lerni-typist-server.log` را ببینید و میان‌بر **TinyASR Server** را امتحان کنید.
-- **میان‌بر کار نمی‌کند**: گزینهٔ **2** هدف و آرگومان‌های میان‌بر را بررسی می‌کند.
-- **سرویس Windows Script Host غیرفعال است**: از مدیر بخواهید فعال کند یا فایل `lerni-typist-start-server.bat` را دستی اجرا کنید.
-- **غیرفعال‌سازی بروزرسانی Hex ممکن نشد**: نصب‌کننده را با Administrator اجرا کنید یا مقدار `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` را تنظیم کنید.
+| مشکل | راه‌حل |
+| --- | --- |
+| هشدار SmartScreen هنگام باز کردن `SETUP.bat` | روی **More info → Run anyway** کلیک کنید. اسکریپت، PowerShell ساده در همین مخزن است. |
+| «Setup script not found next to this launcher» | فقط `SETUP.bat` را دانلود کرده‌اید. کل مخزن را استخراج کنید و `SETUP.bat` را کنار `lib` نگه دارید. |
+| «Hex is running» | روی نماد Hex در سینی سیستم کلیک راست کنید، آن را ببندید و دوباره اجراکننده را اجرا کنید. |
+| «Port 8092 is already in use» | برنامهٔ دیگری یا سرور قدیمی TinyASR از این پورت استفاده می‌کند. از گزینهٔ **5 Stop TinyASR server** استفاده کنید یا برنامهٔ دیگر را ببندید. |
+| سرور TinyASR شروع نشد | فایل `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` را ببینید، سپس میان‌بر **TinyASR Server** در منوی Start را امتحان کنید. |
+| میان‌بر کار نمی‌کند | گزینهٔ **2 Check installation** را اجرا کنید. هدف و آرگومان‌های میان‌بر را بررسی می‌کند. |
+| سرویس Windows Script Host غیرفعال است | از مدیر بخواهید Windows Script Host/VBScript را فعال کند، یا فایل قابل‌مشاهدهٔ `lerni-typist-start-server.bat` را در پوشهٔ `tinyasr` دستی اجرا کنید. |
+| تنظیم بروزرسانی خودکار ذخیره نشد | نصب‌کننده را با Administrator اجرا کنید یا از مدیر بخواهید مقدار `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` را تنظیم کند. |
+| دانلود شکست خورد یا زمان آن تمام شد | اتصال اینترنت را بررسی و دوباره تلاش کنید. نصب‌کننده تا زمانی که دانلود جدید تأیید نشود، هرگز فایل سالم را جایگزین نمی‌کند. |
+| دانلود مدل یا سرور وقتی API گیت‌هاب محدود است مسدود می‌شود | اگر نصب قبلی متادیتای هش‌ها را ذخیره کرده باشد، استفادهٔ مجدد کار می‌کند؛ در غیر این صورت بعداً دوباره تلاش کنید. |
 
-### ⚙️ بخش پیشرفته و مجوز
+### 📄 مجوز
 
-اسکریپت اصلی `lib\lerni-typist.ps1` (UTF-8 با BOM) است که توسط `SETUP.bat` اجرا می‌شود. سرور روی `127.0.0.1:8092` گوش می‌دهد؛ اجراکنندهٔ مخفی `tinyasr\lerni-typist-start-server.vbs` با `wscript.exe //nologo` و اجراکنندهٔ قابل‌مشاهدهٔ `.bat` نیز موجود است. تنظیمات Hex به‌صورت JSON تودرتو و بدون BOM در `settings.json` نوشته می‌شوند. تست‌ها در `tests\lerni-typist.tests.ps1` هستند و با `pwsh -File tests\lerni-typist.tests.ps1` یا `powershell.exe -File ...` اجرا می‌شوند. پروژه از **مجوز MIT** استفاده می‌کند: کوتاه، آزاد و مناسب یک ابزار نصب کوچک متن‌باز، بدون ضمانت؛ Hex، TinyASR و مدل‌ها مجوزهای خودشان را دارند.
+این پروژه از **مجوز MIT** استفاده می‌کند (به [LICENSE](LICENSE) مراجعه کنید). MIT انتخاب شد چون Lerni Typist ابزار نصب کوچک ویندوزی است که باید به‌راحتی بررسی، اجرا، تغییر و به اشتراک گذاشته شود؛ کوتاه و آزاد است، استفادهٔ خصوصی و تجاری را اجازه می‌دهد و فقط حفظ اعلان حق نشر/مجوز را لازم می‌داند. هیچ ضمانتی ندارد. ابزارهای شخص ثالث که توسط نصب‌کننده دانلود می‌شوند (Hex، TinyASR و مدل‌ها) مجوزهای خودشان را دارند.
 
 ---
 
@@ -557,16 +590,31 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🧭 القائمة الرئيسية
 
-- الخيار **1 Install or update** — تثبيت أو تحديث أو إصلاح؛ يعيد استخدام الملفات الموثقة.
-- الخيار **2 Check installation** — فحص للقراءة فقط: الملفات، الاختصارات، إعدادات Hex، النموذج، الخادم وطريقة البدء.
-- الخيار **3 Clean uninstall** — إزالة Lerni Typist. إذا وُجد تثبيت رسمي لـ Hex يسأل منفصلًا عن إزالته أيضًا (الافتراضي: الإبقاء عليه).
-- الخيار **4 Check TinyASR server status** — حالة الخادم، مستخدم المنفذ 8092 وعمليات `tinyasr-server.exe`.
-- الخيار **5 Stop TinyASR server** — يوقف خادم Lerni Typist فقط دون التأثير على البرامج الأخرى.
-- بعد كل عملية: اكتب **0** للعودة إلى القائمة أو اضغط **Enter** للخروج.
+| الخيار | ما يفعله |
+| --- | --- |
+| الخيار **1 Install or update** | يثبّت أو يصلح Lerni Typist. يعيد استخدام الملفات الموثقة الموجودة ويقترح تحديث القديمة. |
+| الخيار **2 Check installation** | فحص للقراءة فقط: الملفات، الاختصارات، إعدادات Hex، حزمة النماذج، حالة الخادم وطريقة البدء. |
+| الخيار **3 Clean uninstall** | يزيل ملفات Lerni Typist والاختصارات وبدء التشغيل وعملية الخادم والإعدادات. إذا وُجد تثبيت رسمي لـ Hex يسأل منفصلًا عن إزالته أيضًا (الافتراضي: الإبقاء عليه). |
+| الخيار **4 Check TinyASR server status** | يعرض حالة الخادم والعملية التي تستخدم المنفذ 8092 وعمليات `tinyasr-server.exe` قيد التشغيل. |
+| الخيار **5 Stop TinyASR server** | يوقف عملية خادم Lerni Typist فقط دون التأثير على البرامج الأخرى. |
+
+بعد كل عملية: اكتب **0** للعودة إلى القائمة أو اضغط **Enter** للخروج.
 
 ### 📦 المواقع
 
-المسارات الافتراضية: `%LOCALAPPDATA%\lerni-typist`، الإعدادات `%APPDATA%\hex\settings.json`، النسخة الاحتياطية `settings.json.bak`، واختصارات مجلد **Lerni Typist** في قائمة ابدأ. تُحفظ تجزئات SHA-256 في `lerni-typist-checksums.json` لإعادة استخدام الملفات عند تعذر GitHub API. تُتحقق التنزيلات قبل الاستبدال؛ وتتطلب النماذج/VAD بيانات وصفية أو تجزئات محفوظة.
+| العنصر | الموقع الافتراضي |
+| --- | --- |
+| ملفات Lerni Typist | `%LOCALAPPDATA%\lerni-typist` |
+| خادم TinyASR + حزم النماذج | `%LOCALAPPDATA%\lerni-typist\tinyasr` |
+| إعدادات Hex | `%APPDATA%\hex\settings.json` |
+| نسخة إعدادات Hex الاحتياطية | `%APPDATA%\hex\settings.json.bak` |
+| اختصارات قائمة ابدأ | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lerni Typist` |
+| اختصار بدء التشغيل الاختياري | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lerni-typist-start-server.lnk` |
+| تجزئات الملفات المحفوظة | `%LOCALAPPDATA%\lerni-typist\lerni-typist-checksums.json` |
+| مؤشر مجلد التثبيت | `%LOCALAPPDATA%\lerni-typist-install-root.txt` |
+| سجل الخادم | `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` |
+
+إذا وُجد تثبيت رسمي لـ Hex في `%APPDATA%\hex` وكان إصداره مطابقًا، يعيد المثبّت استخدامه بدل تنزيل نسخة ثانية.
 
 ### 🔄 التحديث والإزالة
 
@@ -577,18 +625,22 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ### 🛠️ استكشاف الأخطاء
 
-- **تحذير SmartScreen**: More info → Run anyway.
-- **لم يُعثر على السكربت**: فكّ ضغط المستودع كاملًا وأبقِ `SETUP.bat` بجوار `lib`.
-- **تطبيق Hex قيد التشغيل**: أغلقه من علبة النظام.
-- **المنفذ 8092 مستخدم**: استخدم الخيار **5** أو أغلق البرنامج الآخر.
-- **الخادم لا يبدأ**: راجع `...\tinyasr\lerni-typist-server.log` وجرّب اختصار **TinyASR Server**.
-- **الاختصار لا يعمل**: الخيار **2** يتحقق من هدف الاختصار ومعاملاته.
-- **سكربت Windows Script Host معطّل**: اطلب من المسؤول تفعيله أو شغّل `lerni-typist-start-server.bat` يدويًا.
-- **تعذر تعطيل تحديث Hex**: شغّل المثبّت كمسؤول أو اضبط `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
+| المشكلة | ما تفعله |
+| --- | --- |
+| تحذير SmartScreen عند فتح `SETUP.bat` | انقر **More info → Run anyway**. السكربت هو PowerShell بسيط في هذا المستودع. |
+| «Setup script not found next to this launcher» | نزّلت `SETUP.bat` فقط. فكّ ضغط المستودع كاملًا وأبقِ `SETUP.bat` بجوار `lib`. |
+| «Hex is running» | انقر بزر الفأرة الأيمن على أيقونة Hex في علبة النظام، أغلقه، ثم أعد تشغيل المشغّل. |
+| «Port 8092 is already in use» | برنامج آخر أو خادم TinyASR قديم يستخدم المنفذ. استخدم الخيار **5 Stop TinyASR server** أو أغلق البرنامج الآخر. |
+| لم يبدأ خادم TinyASR | راجع `%LOCALAPPDATA%\lerni-typist\tinyasr\lerni-typist-server.log` ثم جرّب اختصار **TinyASR Server** في قائمة ابدأ. |
+| الاختصار لا يعمل | شغّل **2 Check installation**. يتحقق من هدف الاختصار ومعاملاته. |
+| سكربت Windows Script Host معطّل | اطلب من المسؤول تفعيل Windows Script Host/VBScript أو شغّل `lerni-typist-start-server.bat` المرئي يدويًا من مجلد `tinyasr`. |
+| تعذر حفظ إعداد التحديث التلقائي | شغّل المثبّت كمسؤول أو اطلب من المسؤول ضبط `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`. |
+| فشل التنزيل أو انتهت المهلة | تحقق من اتصال الإنترنت وأعد المحاولة. لا يستبدل المثبّت أبدًا ملفًا يعمل قبل أن ينجح التحقق من التنزيل الجديد. |
+| تعطّل تنزيل النموذج أو الخادم عند تقييد GitHub API | تعمل إعادة الاستخدام إذا حفظ تثبيت سابق بيانات التجزئة؛ وإلا فانتظر وأعد المحاولة لاحقًا. |
 
-### ⚙️ للمتقدمين والترخيص
+### 📄 الترخيص
 
-السكربت الرئيسي `lib\lerni-typist.ps1` (UTF-8 مع BOM) ويُشغّل عبر `SETUP.bat`. يستمع الخادم على `127.0.0.1:8092`؛ المشغّل المخفي `tinyasr\lerni-typist-start-server.vbs` عبر `wscript.exe //nologo` مع توفر مشغّل `.bat` المرئي. تُكتب إعدادات Hex بصيغة JSON متداخلة في `settings.json` بدون BOM. الاختبارات في `tests\lerni-typist.tests.ps1` وتُشغّل عبر `pwsh -File tests\lerni-typist.tests.ps1` أو `powershell.exe -File ...`. يستخدم المشروع **ترخيص MIT**: قصير ومتسامح ومناسب لأداة تثبيت صغيرة مفتوحة المصدر، دون ضمان؛ وتبقى Hex وTinyASR والنماذج تحت تراخيصها الخاصة.
+يستخدم هذا المشروع **ترخيص MIT** (راجع [LICENSE](LICENSE)). اختير MIT لأن Lerni Typist أداة تثبيت صغيرة لنظام Windows يسهل فحصها وتشغيلها وتعديلها ومشاركتها؛ فهو قصير ومتسامح ويسمح بالاستخدام الخاص والتجاري ولا يشترط سوى الحفاظ على إشعار حقوق النشر/الترخيص. يأتي دون ضمان. تبقى الأدوات الخارجية التي ينزّلها المثبّت (Hex وTinyASR والنماذج) تحت تراخيصها الخاصة.
 
 ---
 
