@@ -8,7 +8,6 @@
   <img src="https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell&logoColor=white" alt="PowerShell 5.1 or 7">
   <img src="https://img.shields.io/badge/version-1.0.0-brightgreen" alt="Version 1.0.0">
   <img src="https://img.shields.io/badge/local%20%26%20offline-after%20setup-brightgreen" alt="Local and offline after setup">
-  <img src="https://img.shields.io/badge/languages-8-blue" alt="8 languages">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 </p>
 
@@ -21,35 +20,23 @@
 
 ## <a id="en"></a>English
 
-### What is Lerni Typist?
+### 🎙️ What is Lerni Typist?
 
 **Lerni Typist** is a one-click Windows setup for local voice typing and dictation. It installs and connects two tools for you:
 
-- **Hex** — the dictation app and tray interface.
-- **TinyASR** — the speech-to-text server running on your own computer.
+- **[Hex](https://github.com/anomalyco/hex)** — the dictation app and tray interface.
+- **[TinyASR](https://github.com/dkaraush/tinyasr)** — local speech-to-text models and runtime, served by the [TinyASR server](https://github.com/tikhomirov/tinyasr-server) on your own computer.
 
 Hold **left Alt**, speak, and release. Your speech is transcribed locally and pasted at your cursor.
 
-> **Your voice stays on your computer.** After the first download, dictation works offline. No account, no cloud transcription, no subscription. Internet is needed only to download the tools and model packs.
+> 🔒 **Your voice stays on your computer.** After the first download, dictation works offline. No account, no cloud transcription, no subscription. Internet is needed only to download the tools and model packs.
 
-### Why use it?
+### ✨ Why use it?
 
 - **Easy for non-technical users:** no commands, no manual settings files, no developer setup.
 - **Local and private:** audio is sent to `127.0.0.1` on your own PC, not to a cloud service.
-- **Guided checks:** the menu can check the installation, check the TinyASR server status, and stop the server.
-- **Safe updates:** downloads show their size and ask for confirmation; files are verified with checksums.
-- **Clean removal:** uninstall removes Lerni Typist files and settings, and can optionally remove an official Hex install too.
 
-### Requirements
-
-- Windows 10 or Windows 11, 64-bit.
-- Windows PowerShell 5.1 (built into Windows) or PowerShell 7.
-- Windows Script Host / VBScript enabled (standard on Windows 10/11).
-- Internet connection for the first install and for downloading language models.
-- About 300–600 MB of disk space depending on Hex and the language model pack.
-- Administrator access is **optional**; it is needed only to disable Hex auto-updates for all users of the PC.
-
-### Quick start (non-technical guide)
+### 🚀 Quick start (non-technical guide)
 
 1. Go to the [GitHub repository](https://github.com/learnamuse/lerni-typist), click **Code → Download ZIP**, and extract the ZIP to a normal folder.
 2. Keep `SETUP.bat` next to the `lib` folder. Do not move only `SETUP.bat`; both are required.
@@ -63,7 +50,7 @@ Hold **left Alt**, speak, and release. Your speech is transcribed locally and pa
 9. Decide whether to disable Hex auto-updates. This is recommended for a stable setup; Administrator permission is required to apply the machine-wide policy.
 10. Wait for the final check. When it says setup is complete, use **Hex Dictation** from the Start Menu, then hold **left Alt**, speak, and release.
 
-### Main menu
+### 🧭 Main menu
 
 Run `SETUP.bat` again at any time. The menu has five choices:
 
@@ -77,18 +64,7 @@ Run `SETUP.bat` again at any time. The menu has five choices:
 
 After every flow: type **0** to return to the main menu, or press **Enter** to exit.
 
-### Install options
-
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
-
-- `-DisableUpdates` skips the auto-update question and answers yes.
-- `-InstallDir` installs to a custom folder.
-- `-HexChannel stable` is not supported because the stable Hex channel does not include Remote Dictation.
-
-### What gets installed and where
+### 📦 What gets installed and where
 
 | Item | Default location |
 | --- | --- |
@@ -104,7 +80,7 @@ After every flow: type **0** to return to the main menu, or press **Enter** to e
 
 If an existing official Hex install is found at `%APPDATA%\hex` and its version matches, setup reuses it instead of downloading a second copy.
 
-### Updating or reinstalling
+### 🔄 Updating or reinstalling
 
 1. Quit Hex from the tray.
 2. Run `SETUP.bat` and choose **1 Install or update**.
@@ -113,7 +89,7 @@ If an existing official Hex install is found at `%APPDATA%\hex` and its version 
 5. Your existing Hex settings are merged, not wiped. A backup is kept at `settings.json.bak`.
 6. The final check verifies files, checksums, Hex version, settings, launcher files, shortcuts, and server startup.
 
-### Clean uninstall
+### 🧹 Clean uninstall
 
 Choose **3 Clean uninstall** from the menu.
 
@@ -122,7 +98,7 @@ Choose **3 Clean uninstall** from the menu.
 - If an official Hex install is present (`%APPDATA%\hex` or `Hex.lnk`), the uninstall asks separately: **Y** removes official Hex app files, shortcuts pointing inside Hex, settings/backup, Hex policy registry keys, matching uninstall entries, and Hex startup values; **N** (or Enter) keeps it.
 - `HKLM` policy removal requires Administrator; without it, uninstall warns and lists the remaining key as a leftover.
 
-### Troubleshooting
+### 🛠️ Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
@@ -137,7 +113,7 @@ Choose **3 Clean uninstall** from the menu.
 | Download fails or times out | Check your internet connection and retry. Setup never replaces a working file until the new download passes verification. |
 | Model or server download blocked when GitHub API is rate-limited | Reuse works if a previous install saved checksum metadata; otherwise wait and retry later. |
 
-### Advanced guide (for technical users)
+### ⚙️ Advanced guide (for technical users)
 
 #### Architecture and files
 
@@ -218,7 +194,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\lerni-typist.tests
 
 Keep `lib\lerni-typist.ps1` saved as **UTF-8 with BOM** (required for the Braille banner on Windows PowerShell 5.1) and keep `SETUP.bat` ASCII with CRLF line endings.
 
-### License
+### 📄 License
 
 This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen because Lerni Typist is small Windows setup tooling meant to be easy to inspect, run, modify, and share; it is short, permissive, allows commercial and private use, and only requires preserving the copyright/license notice. It comes with no warranty. Third-party tools downloaded by the setup (Hex, TinyASR, models) remain under their own licenses.
 
@@ -226,20 +202,11 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 
 ## <a id="fr"></a>Français
 
-### Qu’est-ce que Lerni Typist ?
+### 🎙️ Qu’est-ce que Lerni Typist ?
 
-**Lerni Typist** est un installateur Windows en un clic pour la dictée vocale locale. Il installe et connecte **Hex** (l’application de dictée) et **TinyASR** (le serveur de transcription) sur votre ordinateur. Maintenez **Alt gauche**, parlez, relâchez : le texte est collé à votre curseur. Après le premier téléchargement, la dictée fonctionne hors ligne ; votre voix reste sur votre PC.
+**Lerni Typist** est un installateur Windows en un clic pour la dictée vocale locale. Il installe et connecte [Hex](https://github.com/anomalyco/hex) (l’application de dictée) et [TinyASR](https://github.com/dkaraush/tinyasr) (moteur et modèles de transcription locaux) via le [serveur TinyASR](https://github.com/tikhomirov/tinyasr-server) sur votre ordinateur. Maintenez **Alt gauche**, parlez, relâchez : le texte est collé à votre curseur. Après le premier téléchargement, la dictée fonctionne hors ligne ; votre voix reste sur votre PC.
 
-### Prérequis
-
-- Windows 10 ou 11 64 bits.
-- Windows PowerShell 5.1 (inclus) ou PowerShell 7.
-- Windows Script Host / VBScript activé (par défaut sous Windows 10/11).
-- Connexion Internet pour le premier téléchargement et les modèles de langue.
-- Environ 300–600 Mo d’espace disque.
-- Les droits Administrateur sont **facultatifs** (nécessaires seulement pour désactiver les mises à jour Hex pour tous les utilisateurs).
-
-### Démarrage rapide
+### 🚀 Démarrage rapide
 
 1. Téléchargez le dépôt GitHub (**Code → Download ZIP**), puis extrayez-le dans un dossier normal.
 2. Gardez `SETUP.bat` à côté du dossier `lib`.
@@ -252,7 +219,7 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 9. Choisissez si vous désactivez les mises à jour automatiques de Hex (recommandé ; nécessite Administrateur pour la politique machine).
 10. À la fin, lancez **Hex Dictation** depuis le menu Démarrer, maintenez **Alt gauche**, parlez et relâchez.
 
-### Menu principal
+### 🧭 Menu principal
 
 - **1 Install or update** : installer, mettre à jour ou réparer. Réutilise les fichiers vérifiés.
 - **2 Check installation** : vérification en lecture seule (fichiers, raccourcis, réglages Hex, modèle, serveur, démarrage).
@@ -261,23 +228,18 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 - **5 Stop TinyASR server** : arrête uniquement le serveur de Lerni Typist.
 - Après chaque action : tapez **0** pour revenir au menu, ou **Entrée** pour quitter.
 
-### Options et emplacements
+### 📦 Emplacements
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+Fichiers par défaut : `%LOCALAPPDATA%\lerni-typist`, réglages `%APPDATA%\hex\settings.json`, sauvegarde `settings.json.bak`, raccourcis dans le menu Démarrer **Lerni Typist**. Les empreintes SHA-256 sont enregistrées dans `lerni-typist-checksums.json` pour permettre la réutilisation hors ligne. Les téléchargements sont vérifiés avant remplacement et les téléchargements de modèles/VAD nécessitent des métadonnées ou des empreintes enregistrées.
 
-`-HexChannel stable` n’est pas pris en charge (pas de Remote Dictation dans Hex stable). Fichiers par défaut : `%LOCALAPPDATA%\lerni-typist`, réglages `%APPDATA%\hex\settings.json`, sauvegarde `settings.json.bak`, raccourcis dans le menu Démarrer **Lerni Typist**. Les empreintes SHA-256 sont enregistrées dans `lerni-typist-checksums.json` pour permettre la réutilisation hors ligne. Les téléchargements sont vérifiés avant remplacement et les téléchargements de modèles/VAD nécessitent des métadonnées ou des empreintes enregistrées.
-
-### Mise à jour et désinstallation
+### 🔄 Mise à jour et désinstallation
 
 - Quittez Hex depuis la barre d’état système avant toute mise à jour ou désinstallation.
 - Les fichiers valides sont conservés ; les versions différentes demandent **K** (garder) ou **D** (télécharger), avec la taille affichée.
 - La désinstallation supprime les fichiers Lerni Typist, raccourcis, démarrage automatique, processus serveur, clés Hex propres à Lerni et politique créée par Lerni. `settings.json.bak` est conservé comme secours manuel.
 - Si Hex officiel est présent, répondez **Y** pour tout supprimer (dossier, raccourcis pointant dans Hex, réglages/sauvegarde, clés de politique Hex, entrées de désinstallation correspondantes, valeurs Run), ou **N** pour le garder. Supprimer une clé HKLM demande Administrateur.
 
-### Dépannage
+### 🛠️ Dépannage
 
 - **SmartScreen** : More info → Run anyway.
 - **Script introuvable** : extrayez tout le dépôt, gardez `SETUP.bat` près de `lib`.
@@ -288,7 +250,7 @@ This project uses the **MIT License** (see [LICENSE](LICENSE)). MIT was chosen b
 - **Windows Script Host désactivé** : demandez sa réactivation à l’administrateur, ou lancez `lerni-typist-start-server.bat` manuellement.
 - **Mise à jour Hex impossible** : relancez en Administrateur ou demandez à un administrateur de définir `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
 
-### Avancé et licence
+### ⚙️ Avancé et licence
 
 Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SETUP.bat`. Le serveur écoute sur `127.0.0.1:8092` ; le lanceur caché est `tinyasr\lerni-typist-start-server.vbs` (commande `wscript.exe //nologo`) et un lanceur visible `.bat` reste disponible. Les réglages Hex sont imbriqués dans `settings.json`, sans BOM. Les tests sont dans `tests\lerni-typist.tests.ps1` et s’exécutent avec `pwsh -File tests\lerni-typist.tests.ps1` ou `powershell.exe -File ...`. Le projet utilise la **licence MIT** : courte, permissive, adaptée à un petit outil d’installation open source, sans garantie ; Hex, TinyASR et les modèles gardent leurs propres licences.
 
@@ -296,20 +258,11 @@ Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SET
 
 ## <a id="de"></a>Deutsch
 
-### Was ist Lerni Typist?
+### 🎙️ Was ist Lerni Typist?
 
-**Lerni Typist** ist eine Ein-Klick-Windows-Installation für lokales Diktieren per Sprache. Sie installiert und verbindet **Hex** (Diktier-App) und **TinyASR** (lokaler Speech-to-Text-Server). **Linke Alt** gedrückt halten, sprechen, loslassen – der Text wird an der Cursorposition eingefügt. Nach dem ersten Download funktioniert das Diktieren offline; die Sprache bleibt auf dem eigenen PC.
+**Lerni Typist** ist eine Ein-Klick-Windows-Installation für lokales Diktieren per Sprache. Sie installiert und verbindet [Hex](https://github.com/anomalyco/hex) (Diktier-App) und [TinyASR](https://github.com/dkaraush/tinyasr) (lokale Speech-to-Text-Engine und -Modelle), bereitgestellt vom [TinyASR-Server](https://github.com/tikhomirov/tinyasr-server). **Linke Alt** gedrückt halten, sprechen, loslassen – der Text wird an der Cursorposition eingefügt. Nach dem ersten Download funktioniert das Diktieren offline; die Sprache bleibt auf dem eigenen PC.
 
-### Voraussetzungen
-
-- Windows 10 oder 11, 64 Bit.
-- Windows PowerShell 5.1 (vorinstalliert) oder PowerShell 7.
-- Windows Script Host / VBScript aktiviert (Standard unter Windows 10/11).
-- Internet für den ersten Download und die Sprachmodelle.
-- Ca. 300–600 MB Speicherplatz.
-- Administratorrechte sind **optional** (nur nötig, um Hex-Auto-Updates für alle Benutzer zu deaktivieren).
-
-### Schnellstart
+### 🚀 Schnellstart
 
 1. GitHub-Repository herunterladen (**Code → Download ZIP**) und in einen normalen Ordner entpacken.
 2. `SETUP.bat` neben dem Ordner `lib` behalten.
@@ -322,7 +275,7 @@ Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SET
 9. Optional Hex-Auto-Updates deaktivieren (empfohlen; für die Richtlinie sind Administratorrechte erforderlich).
 10. Nach Abschluss **Hex Dictation** aus dem Startmenü starten, **linke Alt** halten, sprechen, loslassen.
 
-### Hauptmenü
+### 🧭 Hauptmenü
 
 - **1 Install or update** – installieren, aktualisieren, reparieren; geprüfte Dateien werden wiederverwendet.
 - **2 Check installation** – reine Prüfung von Dateien, Verknüpfungen, Hex-Einstellungen, Modell, Server und Autostart.
@@ -331,23 +284,18 @@ Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SET
 - **5 Stop TinyASR server** – beendet nur den Lerni-Typist-Server, nicht andere Programme.
 - Danach **0** zum Zurückkehren zum Menü oder **Enter** zum Beenden.
 
-### Optionen und Speicherorte
+### 📦 Speicherorte
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+Standardpfade: `%LOCALAPPDATA%\lerni-typist`, Hex-Einstellungen `%APPDATA%\hex\settings.json`, Backup `settings.json.bak`, Startmenü-Ordner **Lerni Typist**. SHA-256-Prüfsummen werden in `lerni-typist-checksums.json` gespeichert, damit Dateien auch bei fehlenden GitHub-Metadaten offline wiederverwendet werden können. Downloads werden erst nach Prüfung ersetzt; Modelle/VAD erfordern Metadaten oder gespeicherte Hashes.
 
-`-HexChannel stable` wird nicht unterstützt (stabile Hex-Version hat kein Remote Dictation). Standardpfade: `%LOCALAPPDATA%\lerni-typist`, Hex-Einstellungen `%APPDATA%\hex\settings.json`, Backup `settings.json.bak`, Startmenü-Ordner **Lerni Typist**. SHA-256-Prüfsummen werden in `lerni-typist-checksums.json` gespeichert, damit Dateien auch bei fehlenden GitHub-Metadaten offline wiederverwendet werden können. Downloads werden erst nach Prüfung ersetzt; Modelle/VAD erfordern Metadaten oder gespeicherte Hashes.
-
-### Aktualisieren und deinstallieren
+### 🔄 Aktualisieren und deinstallieren
 
 - Hex vorher über das Tray beenden.
 - Gültige Dateien werden wiederverwendet; abweichende Versionen fragen mit Größenangabe nach **K** (behalten) oder **D** (herunterladen).
 - Die Deinstallation entfernt Lerni-Typist-Dateien, Verknüpfungen, Autostart, Serverprozess, Lerni-eigene Hex-Schlüssel und von Lerni gesetzte Richtlinien. `settings.json.bak` bleibt als manueller Notfall-Backup erhalten.
 - Bei offizieller Hex-Installation: **Y** löscht Hex-Ordner, passende Verknüpfungen, Einstellungen/Backup, Hex-Richtlinienschlüssel, passende Uninstall-Einträge und Hex-Autostartwerte; **N** behält Hex. Das Entfernen von HKLM-Richtlinien erfordert Administratorrechte.
 
-### Fehlerbehebung
+### 🛠️ Fehlerbehebung
 
 - **SmartScreen**: More info → Run anyway.
 - **Skript nicht gefunden**: komplettes Repository entpacken, `SETUP.bat` neben `lib` lassen.
@@ -358,7 +306,7 @@ Le script principal est `lib\lerni-typist.ps1` (UTF-8 avec BOM), lancé par `SET
 - **Windows Script Host deaktiviert**: Administrator um Aktivierung bitten oder `lerni-typist-start-server.bat` manuell starten.
 - **Hex-Auto-Update nicht deaktivierbar**: Setup als Administrator ausführen oder `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` setzen lassen.
 
-### Erweitert und Lizenz
+### ⚙️ Erweitert und Lizenz
 
 Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`. Server: `127.0.0.1:8092`; versteckter Launcher `tinyasr\lerni-typist-start-server.vbs` (über `wscript.exe //nologo`), sichtbarer `.bat`-Launcher bleibt verfügbar. Hex-Einstellungen werden verschachtelt in `settings.json` ohne BOM geschrieben. Tests: `tests\lerni-typist.tests.ps1`, ausführbar mit `pwsh -File tests\lerni-typist.tests.ps1` oder `powershell.exe -File ...`. Lizenz: **MIT** – kurz, permissiv, passend für ein kleines Open-Source-Setup-Tool, ohne Gewährleistung; Hex, TinyASR und Modelle behalten ihre eigenen Lizenzen.
 
@@ -366,20 +314,11 @@ Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`
 
 ## <a id="es"></a>Español
 
-### ¿Qué es Lerni Typist?
+### 🎙️ ¿Qué es Lerni Typist?
 
-**Lerni Typist** es un instalador de Windows de un clic para dictado por voz local. Instala y conecta **Hex** (la app de dictado) y **TinyASR** (el servidor de transcripción) en tu PC. Mantén **Alt izquierdo**, habla y suelta: el texto se pega en el cursor. Tras la primera descarga, el dictado funciona sin conexión; tu voz permanece en tu ordenador.
+**Lerni Typist** es un instalador de Windows de un clic para dictado por voz local. Instala y conecta [Hex](https://github.com/anomalyco/hex) (la app de dictado) y [TinyASR](https://github.com/dkaraush/tinyasr) (motor y modelos locales de transcripción), mediante el [servidor TinyASR](https://github.com/tikhomirov/tinyasr-server), en tu PC. Mantén **Alt izquierdo**, habla y suelta: el texto se pega en el cursor. Tras la primera descarga, el dictado funciona sin conexión; tu voz permanece en tu ordenador.
 
-### Requisitos
-
-- Windows 10 u 11 de 64 bits.
-- Windows PowerShell 5.1 (incluido) o PowerShell 7.
-- Windows Script Host / VBScript habilitado (normal en Windows 10/11).
-- Internet para la primera descarga y los modelos de idioma.
-- Unos 300–600 MB de espacio libre.
-- Permisos de Administrador **opcionales** (solo necesarios para desactivar las actualizaciones de Hex para todos los usuarios).
-
-### Inicio rápido
+### 🚀 Inicio rápido
 
 1. Descarga el repositorio de GitHub (**Code → Download ZIP**) y extráelo en una carpeta normal.
 2. Mantén `SETUP.bat` junto a la carpeta `lib`.
@@ -392,7 +331,7 @@ Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`
 9. Decide si desactivar las actualizaciones automáticas de Hex (recomendado; requiere Administrador para la política del equipo).
 10. Al terminar, abre **Hex Dictation** desde el menú Inicio, mantén **Alt izquierdo**, habla y suelta.
 
-### Menú principal
+### 🧭 Menú principal
 
 - **1 Install or update** – instala, actualiza o repara; reutiliza archivos ya verificados.
 - **2 Check installation** – revisión de solo lectura: archivos, accesos directos, ajustes de Hex, modelo, servidor y autoinicio.
@@ -401,23 +340,18 @@ Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`
 - **5 Stop TinyASR server** – detiene solo el servidor de Lerni Typist sin tocar otros programas.
 - Después de cada flujo: escribe **0** para volver al menú o pulsa **Enter** para salir.
 
-### Opciones y rutas
+### 📦 Rutas
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+Rutas por defecto: `%LOCALAPPDATA%\lerni-typist`, ajustes `%APPDATA%\hex\settings.json`, copia `settings.json.bak`, accesos directos en **Lerni Typist** del menú Inicio. Las huellas SHA-256 se guardan en `lerni-typist-checksums.json` para reutilizar archivos sin conexión si falta la API de GitHub. Las descargas se verifican antes de reemplazar; modelos/VAD requieren metadatos o hashes guardados.
 
-`-HexChannel stable` no se admite (Hex estable no incluye Remote Dictation). Rutas por defecto: `%LOCALAPPDATA%\lerni-typist`, ajustes `%APPDATA%\hex\settings.json`, copia `settings.json.bak`, accesos directos en **Lerni Typist** del menú Inicio. Las huellas SHA-256 se guardan en `lerni-typist-checksums.json` para reutilizar archivos sin conexión si falta la API de GitHub. Las descargas se verifican antes de reemplazar; modelos/VAD requieren metadatos o hashes guardados.
-
-### Actualizar y desinstalar
+### 🔄 Actualizar y desinstalar
 
 - Cierra Hex desde la bandeja antes de actualizar o desinstalar.
 - Los archivos válidos se reutilizan; versiones distintas preguntan **K** (conservar) o **D** (descargar) mostrando el tamaño.
 - La desinstalación elimina archivos de Lerni Typist, accesos directos, autoinicio, proceso del servidor, claves de Hex de Lerni y políticas creadas por Lerni. `settings.json.bak` se conserva como respaldo manual.
 - Si existe Hex oficial: **Y** elimina carpeta, accesos directos dentro de Hex, ajustes/copia, claves de política Hex, entradas de desinstalación coincidentes y valores de inicio Run; **N** lo conserva. Borrar políticas HKLM requiere Administrador.
 
-### Solución de problemas
+### 🛠️ Solución de problemas
 
 - **SmartScreen**: More info → Run anyway.
 - **No se encuentra el script**: extrae todo el repositorio y deja `SETUP.bat` junto a `lib`.
@@ -428,7 +362,7 @@ Hauptskript: `lib\lerni-typist.ps1` (UTF-8 mit BOM), gestartet durch `SETUP.bat`
 - **Windows Script Host deshabilitado**: pide al administrador que lo active o ejecuta manualmente `lerni-typist-start-server.bat`.
 - **No se pudo desactivar la actualización de Hex**: ejecuta setup como Administrador o pide `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
 
-### Avanzado y licencia
+### ⚙️ Avanzado y licencia
 
 Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat`. Servidor local en `127.0.0.1:8092`; lanzador oculto `tinyasr\lerni-typist-start-server.vbs` mediante `wscript.exe //nologo` y `.bat` visible disponible. Ajustes Hex anidados en `settings.json` sin BOM. Pruebas en `tests\lerni-typist.tests.ps1`; ejecutar con `pwsh -File tests\lerni-typist.tests.ps1` o `powershell.exe -File ...`. Licencia **MIT**: corta, permisiva, ideal para una pequeña utilidad de instalación open source, sin garantía; Hex, TinyASR y los modelos conservan sus propias licencias.
 
@@ -436,20 +370,11 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ## <a id="ru"></a>Русский
 
-### Что такое Lerni Typist?
+### 🎙️ Что такое Lerni Typist?
 
-**Lerni Typist** — установщик для Windows в один клик для локальной голосовой печати. Он устанавливает и связывает **Hex** (приложение для диктовки) и **TinyASR** (локальный сервер распознавания речи). Удерживайте **левый Alt**, говорите и отпустите — текст вставится в позицию курсора. После первой загрузки диктовка работает без интернета; голос остаётся на компьютере.
+**Lerni Typist** — установщик для Windows в один клик для локальной голосовой печати. Он устанавливает и связывает [Hex](https://github.com/anomalyco/hex) (приложение для диктовки) и [TinyASR](https://github.com/dkaraush/tinyasr) (локальный движок и модели распознавания речи), работающие через [сервер TinyASR](https://github.com/tikhomirov/tinyasr-server) на вашем компьютере. Удерживайте **левый Alt**, говорите и отпустите — текст вставится в позицию курсора. После первой загрузки диктовка работает без интернета; голос остаётся на компьютере.
 
-### Требования
-
-- Windows 10 или 11, 64 бита.
-- Windows PowerShell 5.1 (встроен) или PowerShell 7.
-- Включён Windows Script Host / VBScript (стандартно в Windows 10/11).
-- Интернет для первой установки и загрузки языковых моделей.
-- Около 300–600 МБ свободного места.
-- Права администратора **необязательны** (нужны только для отключения автообновлений Hex для всех пользователей).
-
-### Быстрый старт
+### 🚀 Быстрый старт
 
 1. Скачайте репозиторий с GitHub (**Code → Download ZIP**) и распакуйте в обычную папку.
 2. Оставьте `SETUP.bat` рядом с папкой `lib`.
@@ -462,7 +387,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 9. Решите, отключать ли автообновления Hex (рекомендуется; для политики нужен администратор).
 10. После завершения запустите **Hex Dictation** из меню Пуск, зажмите **левый Alt**, говорите и отпустите.
 
-### Главное меню
+### 🧭 Главное меню
 
 - **1 Install or update** — установка, обновление, исправление; проверенные файлы используются повторно.
 - **2 Check installation** — проверка без изменений: файлы, ярлыки, настройки Hex, модель, сервер, автозапуск.
@@ -471,23 +396,18 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **5 Stop TinyASR server** — останавливает только сервер Lerni Typist, не трогая другие программы.
 - После любого действия: введите **0** для возврата в меню или нажмите **Enter** для выхода.
 
-### Параметры и расположение
+### 📦 Расположение
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+Пути по умолчанию: `%LOCALAPPDATA%\lerni-typist`, настройки `%APPDATA%\hex\settings.json`, резервная копия `settings.json.bak`, ярлыки в папке **Lerni Typist** меню Пуск. SHA-256 хеши сохраняются в `lerni-typist-checksums.json`, чтобы повторно использовать файлы без API GitHub. Загрузки проверяются до замены; модели/VAD требуют метаданные или сохранённые хеши.
 
-`-HexChannel stable` не поддерживается (в стабильном Hex нет Remote Dictation). Пути по умолчанию: `%LOCALAPPDATA%\lerni-typist`, настройки `%APPDATA%\hex\settings.json`, резервная копия `settings.json.bak`, ярлыки в папке **Lerni Typist** меню Пуск. SHA-256 хеши сохраняются в `lerni-typist-checksums.json`, чтобы повторно использовать файлы без API GitHub. Загрузки проверяются до замены; модели/VAD требуют метаданные или сохранённые хеши.
-
-### Обновление и удаление
+### 🔄 Обновление и удаление
 
 - Закройте Hex через системный трей.
 - Проверенные файлы сохраняются; для другой версии показывается размер и предлагается **K** (оставить) или **D** (скачать).
 - Удаление убирает файлы Lerni Typist, ярлыки, автозапуск, процесс сервера, ключи Hex, созданные Lerni, и политику Lerni. `settings.json.bak` остаётся для ручного восстановления.
 - При наличии официального Hex: **Y** удалит папку, ярлыки внутри Hex, настройки/бэкап, ключи политики Hex, подходящие записи удаления и значения автозапуска Run; **N** оставит Hex. Удаление политики HKLM требует прав администратора.
 
-### Устранение неполадок
+### 🛠️ Устранение неполадок
 
 - **SmartScreen**: More info → Run anyway.
 - **Скрипт не найден**: распакуйте весь репозиторий, держите `SETUP.bat` рядом с `lib`.
@@ -498,7 +418,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **Windows Script Host отключён**: попросите администратора включить его или запустите `lerni-typist-start-server.bat` вручную.
 - **Не удалось отключить автообновление Hex**: запустите setup от администратора или попросите установить `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
 
-### Для специалистов и лицензия
+### ⚙️ Для специалистов и лицензия
 
 Основной скрипт: `lib\lerni-typist.ps1` (UTF-8 с BOM), запускается через `SETUP.bat`. Сервер слушает `127.0.0.1:8092`; скрытый лаунчер `tinyasr\lerni-typist-start-server.vbs` через `wscript.exe //nologo`, видимый `.bat` также доступен. Настройки Hex записываются вложенно в `settings.json` без BOM. Тесты: `tests\lerni-typist.tests.ps1`, запуск `pwsh -File tests\lerni-typist.tests.ps1` или `powershell.exe -File ...`. Лицензия **MIT**: короткая, разрешительная, подходит для небольшого open-source установщика, без гарантий; Hex, TinyASR и модели сохраняют свои лицензии.
 
@@ -506,20 +426,11 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ## <a id="zh"></a>中文
 
-### 什么是 Lerni Typist？
+### 🎙️ 什么是 Lerni Typist？
 
-**Lerni Typist** 是一个一键式 Windows 本地语音输入安装工具。它会安装并连接 **Hex**（听写应用）和 **TinyASR**（本地语音识别服务器）。按住 **左 Alt**，说话，然后松开，文字会自动粘贴到光标位置。首次下载完成后，听写可离线运行，语音数据停留在本机。
+**Lerni Typist** 是一个一键式 Windows 本地语音输入安装工具。它会安装并连接 [Hex](https://github.com/anomalyco/hex)（听写应用）和 [TinyASR](https://github.com/dkaraush/tinyasr)（本地语音识别引擎和模型），并由 [TinyASR 服务器](https://github.com/tikhomirov/tinyasr-server)在本机提供服务。按住 **左 Alt**，说话，然后松开，文字会自动粘贴到光标位置。首次下载完成后，听写可离线运行，语音数据停留在本机。
 
-### 系统要求
-
-- Windows 10 或 Windows 11（64 位）。
-- Windows PowerShell 5.1（系统自带）或 PowerShell 7。
-- 已启用 Windows Script Host / VBScript（Windows 10/11 默认启用）。
-- 首次安装和下载语言模型需要互联网。
-- 约 300–600 MB 可用磁盘空间。
-- 管理员权限**可选**（仅用于为所有用户关闭 Hex 自动更新策略）。
-
-### 快速开始
+### 🚀 快速开始
 
 1. 在 GitHub 仓库点击 **Code → Download ZIP**，解压到普通文件夹。
 2. 保持 `SETUP.bat` 与 `lib` 文件夹在同一目录。
@@ -532,7 +443,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 9. 决定是否关闭 Hex 自动更新（推荐；全局策略需要管理员权限）。
 10. 完成后从开始菜单打开 **Hex Dictation**，按住 **左 Alt**，说话并松开。
 
-### 主菜单
+### 🧭 主菜单
 
 - **1 Install or update**：安装、更新或修复；复用已校验的文件。
 - **2 Check installation**：只读检查文件、快捷方式、Hex 设置、模型、服务器和启动方式。
@@ -541,23 +452,18 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **5 Stop TinyASR server**：仅停止 Lerni Typist 自己的服务器，不影响其他程序。
 - 每个流程结束后：输入 **0** 返回主菜单，或按 **Enter** 退出。
 
-### 选项与位置
+### 📦 位置
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+默认位置：`%LOCALAPPDATA%\lerni-typist`、设置 `%APPDATA%\hex\settings.json`、备份 `settings.json.bak`、开始菜单 **Lerni Typist** 文件夹。SHA-256 校验值保存在 `lerni-typist-checksums.json`，即使 GitHub API 不可用也可校验并复用本地文件。下载文件通过校验后才会替换；模型/VAD 需要元数据或已保存校验值。
 
-不支持 `-HexChannel stable`（稳定版 Hex 没有 Remote Dictation）。默认位置：`%LOCALAPPDATA%\lerni-typist`、设置 `%APPDATA%\hex\settings.json`、备份 `settings.json.bak`、开始菜单 **Lerni Typist** 文件夹。SHA-256 校验值保存在 `lerni-typist-checksums.json`，即使 GitHub API 不可用也可校验并复用本地文件。下载文件通过校验后才会替换；模型/VAD 需要元数据或已保存校验值。
-
-### 更新与卸载
+### 🔄 更新与卸载
 
 - 更新或卸载前先从托盘完全退出 Hex。
 - 校验通过的文件会复用；版本不同时会显示大小并询问 **K**（保留）或 **D**（下载）。
 - 卸载会删除 Lerni Typist 文件、快捷方式、启动项、后台服务器、Lerni 写入的 Hex 设置和策略；`settings.json.bak` 会保留供手动恢复。
 - 若存在官方 Hex：输入 **Y** 会删除其程序文件夹、指向 Hex 的快捷方式、设置/备份、Hex 策略注册表键、相关卸载项和 Run 启动值；输入 **N** 则保留。删除 HKLM 策略需要管理员权限。
 
-### 故障排查
+### 🛠️ 故障排查
 
 - **SmartScreen 提示**：More info → Run anyway。
 - **找不到脚本**：请解压完整仓库，并保持 `SETUP.bat` 与 `lib` 相邻。
@@ -568,7 +474,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **Windows Script Host 被禁用**：请管理员启用，或手动运行 `lerni-typist-start-server.bat`。
 - **无法关闭 Hex 自动更新**：以管理员身份运行安装程序，或设置 `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`。
 
-### 高级说明与许可证
+### ⚙️ 高级说明与许可证
 
 主脚本：`lib\lerni-typist.ps1`（UTF-8 带 BOM），由 `SETUP.bat` 启动。服务器监听 `127.0.0.1:8092`；隐藏启动器为 `tinyasr\lerni-typist-start-server.vbs`（通过 `wscript.exe //nologo`），同时保留可见的 `.bat` 启动器。Hex 设置以嵌套 JSON 写入 `settings.json`（无 BOM）。测试位于 `tests\lerni-typist.tests.ps1`，可用 `pwsh -File tests\lerni-typist.tests.ps1` 或 `powershell.exe -File ...` 运行。项目采用 **MIT 许可证**：简短、宽松，适合小型开源安装工具，不提供担保；Hex、TinyASR 和模型仍遵循各自许可证。
 
@@ -576,20 +482,11 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ## <a id="fa"></a>فارسی
 
-### برنامهٔ Lerni Typist چیست؟
+### 🎙️ برنامهٔ Lerni Typist چیست؟
 
-**برنامهٔ Lerni Typist** یک نصب‌کنندهٔ تک‌کلیکی ویندوز برای تایپ صوتی و دیکتهٔ محلی است. این ابزار **Hex** (برنامهٔ دیکته) و **TinyASR** (سرور تبدیل گفتار به متن) را روی رایانهٔ شما نصب و متصل می‌کند. کلید **Alt چپ** را نگه دارید، صحبت کنید و رها کنید؛ متن در محل نشانگر درج می‌شود. پس از دانلود اولیه، دیکته بدون اینترنت کار می‌کند و صدای شما روی رایانهٔ خودتان می‌ماند.
+**برنامهٔ Lerni Typist** یک نصب‌کنندهٔ تک‌کلیکی ویندوز برای تایپ صوتی و دیکتهٔ محلی است. این ابزار [Hex](https://github.com/anomalyco/hex) (برنامهٔ دیکته) و [TinyASR](https://github.com/dkaraush/tinyasr) (موتور و مدل‌های تبدیل گفتار به متن) را روی رایانهٔ شما نصب و متصل می‌کند و [سرور TinyASR](https://github.com/tikhomirov/tinyasr-server) را برای پردازش محلی اجرا می‌کند. کلید **Alt چپ** را نگه دارید، صحبت کنید و رها کنید؛ متن در محل نشانگر درج می‌شود. پس از دانلود اولیه، دیکته بدون اینترنت کار می‌کند و صدای شما روی رایانهٔ خودتان می‌ماند.
 
-### پیش‌نیازها
-
-- ویندوز ۱۰ یا ۱۱، ۶۴ بیتی.
-- نسخهٔ Windows PowerShell 5.1 (از پیش نصب‌شده) یا PowerShell 7.
-- فعال بودن Windows Script Host / VBScript (به‌طور پیش‌فرض در ویندوز ۱۰/۱۱ فعال است).
-- اتصال اینترنت برای نصب اولیه و دانلود بستهٔ زبان.
-- حدود ۳۰۰ تا ۶۰۰ مگابایت فضای آزاد.
-- دسترسی Administrator **اختیاری** است؛ فقط برای غیرفعال‌کردن بروزرسانی خودکار Hex برای همهٔ کاربران لازم است.
-
-### شروع سریع
+### 🚀 شروع سریع
 
 1. مخزن GitHub را با **Code → Download ZIP** دانلود و در یک پوشهٔ معمولی استخراج کنید.
 2. فایل `SETUP.bat` را کنار پوشهٔ `lib` نگه دارید.
@@ -602,7 +499,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 9. تصمیم بگیرید بروزرسانی خودکار Hex غیرفعال شود (توصیه‌شده؛ برای سیاست سیستمی به Administrator نیاز است).
 10. پس از پایان، از منوی Start برنامهٔ **Hex Dictation** را باز کنید، **Alt چپ** را نگه دارید، صحبت کنید و رها کنید.
 
-### منوی اصلی
+### 🧭 منوی اصلی
 
 - گزینهٔ **1 Install or update** — نصب، بروزرسانی یا تعمیر؛ فایل‌های تأییدشده دوباره استفاده می‌شوند.
 - گزینهٔ **2 Check installation** — بررسی فقط‌خواندنی فایل‌ها، میان‌برها، تنظیمات Hex، مدل، سرور و حالت شروع خودکار.
@@ -611,23 +508,18 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - گزینهٔ **5 Stop TinyASR server** — فقط سرور Lerni Typist را متوقف می‌کند و به برنامه‌های دیگر کاری ندارد.
 - پس از هر مرحله: **0** برای بازگشت به منوی اصلی، یا **Enter** برای خروج.
 
-### گزینه‌ها و مسیرها
+### 📦 مسیرها
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+مسیرهای پیش‌فرض: `%LOCALAPPDATA%\lerni-typist`، تنظیمات `%APPDATA%\hex\settings.json`، نسخهٔ پشتیبان `settings.json.bak` و میان‌برهای منوی Start در پوشهٔ **Lerni Typist**. هش‌های SHA-256 در `lerni-typist-checksums.json` ذخیره می‌شوند تا در صورت در دسترس نبودن API گیت‌هاب، فایل‌های محلی تأیید و دوباره استفاده شوند. دانلودها قبل از جایگزینی بررسی می‌شوند؛ مدل‌ها/VAD به متادیتا یا هش ذخیره‌شده نیاز دارند.
 
-گزینهٔ `-HexChannel stable` پشتیبانی نمی‌شود، چون Hex پایدار Remote Dictation ندارد. مسیرهای پیش‌فرض: `%LOCALAPPDATA%\lerni-typist`، تنظیمات `%APPDATA%\hex\settings.json`، نسخهٔ پشتیبان `settings.json.bak` و میان‌برهای منوی Start در پوشهٔ **Lerni Typist**. هش‌های SHA-256 در `lerni-typist-checksums.json` ذخیره می‌شوند تا در صورت در دسترس نبودن API گیت‌هاب، فایل‌های محلی تأیید و دوباره استفاده شوند. دانلودها قبل از جایگزینی بررسی می‌شوند؛ مدل‌ها/VAD به متادیتا یا هش ذخیره‌شده نیاز دارند.
-
-### بروزرسانی و حذف
+### 🔄 بروزرسانی و حذف
 
 - قبل از بروزرسانی یا حذف، Hex را از سینی سیستم ببندید.
 - فایل‌های سالم دوباره استفاده می‌شوند؛ برای نسخهٔ متفاوت، حجم نمایش داده می‌شود و **K** (نگه‌داشتن) یا **D** (دانلود) پرسیده می‌شود.
 - حذف نصب، فایل‌های Lerni Typist، میان‌برها، شروع خودکار، پردازش سرور، کلیدهای Hex مربوط به Lerni و سیاست ایجادشده توسط Lerni را پاک می‌کند. فایل `settings.json.bak` برای بازیابی دستی باقی می‌ماند.
 - اگر Hex رسمی موجود است: **Y** پوشهٔ برنامه، میان‌برهای داخل Hex، تنظیمات/پشتیبان، کلیدهای سیاست Hex، ورودی‌های حذف مرتبط و مقادیر Run را پاک می‌کند؛ **N** آن را نگه می‌دارد. حذف سیاست HKLM به Administrator نیاز دارد.
 
-### رفع اشکال
+### 🛠️ رفع اشکال
 
 - **هشدار SmartScreen**: More info → Run anyway.
 - **اسکریپت پیدا نشد**: کل مخزن را استخراج کنید و `SETUP.bat` را کنار `lib` نگه دارید.
@@ -638,7 +530,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **سرویس Windows Script Host غیرفعال است**: از مدیر بخواهید فعال کند یا فایل `lerni-typist-start-server.bat` را دستی اجرا کنید.
 - **غیرفعال‌سازی بروزرسانی Hex ممکن نشد**: نصب‌کننده را با Administrator اجرا کنید یا مقدار `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1` را تنظیم کنید.
 
-### بخش پیشرفته و مجوز
+### ⚙️ بخش پیشرفته و مجوز
 
 اسکریپت اصلی `lib\lerni-typist.ps1` (UTF-8 با BOM) است که توسط `SETUP.bat` اجرا می‌شود. سرور روی `127.0.0.1:8092` گوش می‌دهد؛ اجراکنندهٔ مخفی `tinyasr\lerni-typist-start-server.vbs` با `wscript.exe //nologo` و اجراکنندهٔ قابل‌مشاهدهٔ `.bat` نیز موجود است. تنظیمات Hex به‌صورت JSON تودرتو و بدون BOM در `settings.json` نوشته می‌شوند. تست‌ها در `tests\lerni-typist.tests.ps1` هستند و با `pwsh -File tests\lerni-typist.tests.ps1` یا `powershell.exe -File ...` اجرا می‌شوند. پروژه از **مجوز MIT** استفاده می‌کند: کوتاه، آزاد و مناسب یک ابزار نصب کوچک متن‌باز، بدون ضمانت؛ Hex، TinyASR و مدل‌ها مجوزهای خودشان را دارند.
 
@@ -646,20 +538,11 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 
 ## <a id="ar"></a>العربية
 
-### ما هو Lerni Typist؟
+### 🎙️ ما هو Lerni Typist؟
 
-**برنامج Lerni Typist** هو مثبّت Windows بنقرة واحدة للكتابة الصوتية والإملاء المحلي. يثبّت ويربط **Hex** (تطبيق الإملاء) و**TinyASR** (خادم تحويل الكلام إلى نص) على حاسوبك. اضغط مع الاستمرار على **Alt الأيسر**، تحدث، ثم أفلت: يُكتب النص عند المؤشر. بعد التنزيل الأول يعمل الإملاء دون إنترنت، ويبقى صوتك على جهازك.
+**برنامج Lerni Typist** هو مثبّت Windows بنقرة واحدة للكتابة الصوتية والإملاء المحلي. يثبّت ويربط [Hex](https://github.com/anomalyco/hex) (تطبيق الإملاء) مع [TinyASR](https://github.com/dkaraush/tinyasr) (محرّك ونماذج تحويل الكلام إلى نص المحلية) على حاسوبك، عبر [خادم TinyASR](https://github.com/tikhomirov/tinyasr-server) للتشغيل المحلي. اضغط مع الاستمرار على **Alt الأيسر**، تحدث، ثم أفلت: يُكتب النص عند المؤشر. بعد التنزيل الأول يعمل الإملاء دون إنترنت، ويبقى صوتك على جهازك.
 
-### المتطلبات
-
-- نظام Windows 10 أو Windows 11 بمعمارية 64 بت.
-- أداة Windows PowerShell 5.1 (مدمج) أو PowerShell 7.
-- تفعيل Windows Script Host / VBScript (مفعّل افتراضيًا في Windows 10/11).
-- اتصال بالإنترنت للتثبيت الأول وتنزيل حزم اللغة.
-- مساحة فارغة حوالي 300–600 ميجابايت.
-- صلاحيات المسؤول **اختيارية** (تلزم فقط لتعطيل تحديثات Hex التلقائية لجميع المستخدمين).
-
-### البدء السريع
+### 🚀 البدء السريع
 
 1. نزّل المستودع من GitHub (**Code → Download ZIP**) وفكّ ضغطه في مجلد عادي.
 2. أبقِ `SETUP.bat` بجوار مجلد `lib`.
@@ -672,7 +555,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 9. اختر تعطيل تحديثات Hex التلقائية (مستحسن؛ يتطلب مسؤولًا لسياسة الجهاز).
 10. بعد الانتهاء افتح **Hex Dictation** من قائمة ابدأ، اضغط **Alt الأيسر**، تحدث ثم أفلت.
 
-### القائمة الرئيسية
+### 🧭 القائمة الرئيسية
 
 - الخيار **1 Install or update** — تثبيت أو تحديث أو إصلاح؛ يعيد استخدام الملفات الموثقة.
 - الخيار **2 Check installation** — فحص للقراءة فقط: الملفات، الاختصارات، إعدادات Hex، النموذج، الخادم وطريقة البدء.
@@ -681,23 +564,18 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - الخيار **5 Stop TinyASR server** — يوقف خادم Lerni Typist فقط دون التأثير على البرامج الأخرى.
 - بعد كل عملية: اكتب **0** للعودة إلى القائمة أو اضغط **Enter** للخروج.
 
-### الخيارات والمواقع
+### 📦 المواقع
 
-```powershell
-.\SETUP.bat -DisableUpdates
-.\SETUP.bat -InstallDir "D:\apps\lerni-typist"
-```
+المسارات الافتراضية: `%LOCALAPPDATA%\lerni-typist`، الإعدادات `%APPDATA%\hex\settings.json`، النسخة الاحتياطية `settings.json.bak`، واختصارات مجلد **Lerni Typist** في قائمة ابدأ. تُحفظ تجزئات SHA-256 في `lerni-typist-checksums.json` لإعادة استخدام الملفات عند تعذر GitHub API. تُتحقق التنزيلات قبل الاستبدال؛ وتتطلب النماذج/VAD بيانات وصفية أو تجزئات محفوظة.
 
-الخيار `-HexChannel stable` غير مدعوم لأن Hex المستقر لا يحتوي Remote Dictation. المسارات الافتراضية: `%LOCALAPPDATA%\lerni-typist`، الإعدادات `%APPDATA%\hex\settings.json`، النسخة الاحتياطية `settings.json.bak`، واختصارات مجلد **Lerni Typist** في قائمة ابدأ. تُحفظ تجزئات SHA-256 في `lerni-typist-checksums.json` لإعادة استخدام الملفات عند تعذر GitHub API. تُتحقق التنزيلات قبل الاستبدال؛ وتتطلب النماذج/VAD بيانات وصفية أو تجزئات محفوظة.
-
-### التحديث والإزالة
+### 🔄 التحديث والإزالة
 
 - أغلق Hex من علبة النظام قبل التحديث أو الإزالة.
 - تُعاد استخدام الملفات السليمة؛ وعند اختلاف الإصدار يُعرض الحجم وتُطلب **K** للإبقاء أو **D** للتنزيل.
 - تزيل عملية الإلغاء ملفات Lerni Typist والاختصارات وبدء التشغيل وعملية الخادم ومفاتيح Hex الخاصة بـ Lerni والسياسة التي أنشأتها Lerni. يُحتفظ بـ `settings.json.bak` للاستعادة اليدوية.
 - عند وجود Hex رسمي: **Y** يحذف مجلد التطبيق والاختصارات التي تشير داخله والإعدادات/النسخة الاحتياطية ومفاتيح سياسة Hex وسجلات إلغاء التثبيت المطابقة وقيم تشغيل Run؛ **N** يبقيه. حذف سياسة HKLM يحتاج صلاحيات مسؤول.
 
-### استكشاف الأخطاء
+### 🛠️ استكشاف الأخطاء
 
 - **تحذير SmartScreen**: More info → Run anyway.
 - **لم يُعثر على السكربت**: فكّ ضغط المستودع كاملًا وأبقِ `SETUP.bat` بجوار `lib`.
@@ -708,7 +586,7 @@ Script principal: `lib\lerni-typist.ps1` (UTF-8 con BOM), lanzado por `SETUP.bat
 - **سكربت Windows Script Host معطّل**: اطلب من المسؤول تفعيله أو شغّل `lerni-typist-start-server.bat` يدويًا.
 - **تعذر تعطيل تحديث Hex**: شغّل المثبّت كمسؤول أو اضبط `HKLM\SOFTWARE\Policies\Anomaly\Hex\DisableUpdates = 1`.
 
-### للمتقدمين والترخيص
+### ⚙️ للمتقدمين والترخيص
 
 السكربت الرئيسي `lib\lerni-typist.ps1` (UTF-8 مع BOM) ويُشغّل عبر `SETUP.bat`. يستمع الخادم على `127.0.0.1:8092`؛ المشغّل المخفي `tinyasr\lerni-typist-start-server.vbs` عبر `wscript.exe //nologo` مع توفر مشغّل `.bat` المرئي. تُكتب إعدادات Hex بصيغة JSON متداخلة في `settings.json` بدون BOM. الاختبارات في `tests\lerni-typist.tests.ps1` وتُشغّل عبر `pwsh -File tests\lerni-typist.tests.ps1` أو `powershell.exe -File ...`. يستخدم المشروع **ترخيص MIT**: قصير ومتسامح ومناسب لأداة تثبيت صغيرة مفتوحة المصدر، دون ضمان؛ وتبقى Hex وTinyASR والنماذج تحت تراخيصها الخاصة.
 
